@@ -1,0 +1,104 @@
+# token-rack-city
+
+**Self-hosted token-usage leaderboards for AI coding tools.**
+
+Run a tiny background daemon (`trc`) on your machines. It watches your local
+Claude Code and Codex usage and reports **only token counts** to the
+leaderboards you've joined: one for work colleagues, another for friends, as
+many as you like. Each leaderboard (`trc-server`) is its own private group,
+hosted by whoever runs it, with a web UI for comparing usage by model, by tool,
+and over time.
+
+> **Status:** design phase. Nothing is built yet. See
+> [docs/DESIGN.md](docs/DESIGN.md) for the full design and open questions.
+
+## How it works
+
+```
+ your laptop                              leaderboard instances
+┌──────────────────────────────┐         ┌─────────────────────────────┐
+│ Claude Code ─┐               │  gRPC   │ trc-server (work)           │
+│ Codex ───────┼─▶ trc daemon ─┼────────▶│  web UI · storage · invites │
+│ (local logs) ┘   signs every │         └─────────────────────────────┘
+│                  push with   │  gRPC   ┌─────────────────────────────┐
+│                  your key    ├────────▶│ trc-server (friends)        │
+└──────────────────────────────┘         └─────────────────────────────┘
+```
+
+- **`trc`**: a headless daemon and CLI for macOS, Linux and Windows. It sleeps
+  until your tools write new usage, then sends hourly token counts to every
+  leaderboard you've explicitly joined. It depends only on the Go standard
+  library, Google's gRPC/protobuf, and a zstd decoder for compressed Codex
+  logs.
+- **`trc-server`**: a single-binary leaderboard with automatic TLS, embedded
+  storage that stays within a disk budget, and a server-rendered web UI.
+- **Identity** is a key pair you own. Every call is signed with it, and key
+  rotation keeps your identity stable.
+
+## Joining a leaderboard
+
+The owner clicks **Invite** and sends you a link. Open it, paste the one command
+it shows, and you're on the board:
+
+```console
+brew install aren55555/tap/trc && trc join https://board.example.com/join/7F3K-Q9XM-2HDP
+```
+
+`trc join` creates your key if needed, asks for a display name, installs the
+background service, and opens your browser to save a passkey for the web UI.
+
+## Privacy
+
+Only token counts leave your machine: tool, raw model ID, token type, hourly
+bucket (UTC) and count. Prompts, code, file paths, project names and session
+content are never sent. Data goes only to leaderboards you've joined.
+
+## Self-hosting
+
+Anyone can run a leaderboard:
+
+```console
+trc-server init --disk-budget 200MB   # prints a one-time owner invite
+```
+
+A leaderboard instance *is* the group, and its owner decides who joins.
+
+## Contributing
+
+Contributions are welcome under the
+[Developer Certificate of Origin](https://developercertificate.org/): sign off
+your commits with `git commit -s`.
+
+## License
+
+Copyright (C) 2026 Aren Patel
+
+This program is free software: you can redistribute it and/or modify it under
+the terms of the GNU Affero General Public License as published by the Free
+Software Foundation, either version 3 of the License, or (at your option) any
+later version.
+
+This program is distributed in the hope that it will be useful, but WITHOUT ANY
+WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS FOR A
+PARTICULAR PURPOSE. See the GNU Affero General Public License for more details.
+
+You should have received a copy of the GNU Affero General Public License along
+with this program (see [LICENSE](LICENSE)). If not, see
+<https://www.gnu.org/licenses/>.
+
+SPDX-License-Identifier: `AGPL-3.0-or-later`
+
+### Additional terms (AGPL v3, Section 7(b))
+
+As permitted by Section 7(b) of the GNU Affero General Public License v3, the
+following attribution requirement applies to this program and all works based
+on it:
+
+> Any modified or redistributed version of this program, including versions
+> made available to users over a network, must preserve the following
+> attribution in its user interface (for example, a footer, an "About" screen,
+> or the `--version` output of command-line or daemon components) and in any
+> reporting output it generates:
+>
+> **Powered by token-rack-city — © 2026 Aren Patel —
+> <https://github.com/aren55555/token-rack-city>**
