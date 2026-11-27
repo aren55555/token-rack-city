@@ -11,15 +11,22 @@ import (
 	"golang.org/x/sys/windows"
 )
 
+// privateSDDL is a protected access list (no inherited entries) that grants
+// only sid full control.
+func privateSDDL(sid string) string { return "D:P(A;;FA;;;" + sid + ")" }
+
 // makePrivate replaces the file's inherited permissions with a protected
 // access list that grants only the current user full control. Renaming the
 // file within the same volume keeps the list.
+//
+// It works by path: the handle os.File holds lacks WRITE_DAC access, so
+// SetSecurityInfo on it fails with "Access is denied".
 func makePrivate(f *os.File) error {
 	user, err := windows.GetCurrentProcessToken().GetTokenUser()
 	if err != nil {
 		return err
 	}
-	sd, err := windows.SecurityDescriptorFromString("D:P(A;;FA;;;" + user.User.Sid.String() + ")")
+	sd, err := windows.SecurityDescriptorFromString(privateSDDL(user.User.Sid.String()))
 	if err != nil {
 		return err
 	}
@@ -27,7 +34,7 @@ func makePrivate(f *os.File) error {
 	if err != nil {
 		return err
 	}
-	return windows.SetSecurityInfo(windows.Handle(f.Fd()), windows.SE_FILE_OBJECT,
+	return windows.SetNamedSecurityInfo(f.Name(), windows.SE_FILE_OBJECT,
 		windows.DACL_SECURITY_INFORMATION|windows.PROTECTED_DACL_SECURITY_INFORMATION,
 		nil, nil, dacl, nil)
 }
