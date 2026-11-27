@@ -1,0 +1,10 @@
+# Build output
+/bin/
+/dist/
+*.exe
+
+# buf export output used by the api-linter task
+/protocol/.build/
+
+# Local trc state when TRC_HOME points into the repo
+/.trc/

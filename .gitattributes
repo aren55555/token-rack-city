@@ -1,0 +1,5 @@
+* text=auto eol=lf
+*.jsonl text eol=lf
+*.zst binary
+protocol/gen/** linguist-generated=true
+protocol/buf.lock linguist-generated=true

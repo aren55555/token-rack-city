@@ -1,0 +1,55 @@
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  go:
+    name: go ${{ matrix.go }} / ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+        # The latest two Go releases (docs/DESIGN.md, section 2).
+        go: ["1.26.x", "1.27.x"]
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: ${{ matrix.go }}
+          cache-dependency-path: "**/go.sum"
+      - name: gofmt
+        if: matrix.os != 'windows-latest'
+        run: |
+          unformatted=$(gofmt -l client protocol server)
+          if [ -n "$unformatted" ]; then echo "gofmt needed:"; echo "$unformatted"; exit 1; fi
+      - name: vet and test
+        run: |
+          for m in client protocol server; do
+            (cd $m && go vet ./... && go test -race ./...) || exit 1
+          done
+
+  proto:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: jdx/mise-action@v2
+      - name: lint, api-linter, generate
+        run: mise run proto
+      - name: generated code is up to date
+        run: git diff --exit-code -- protocol/gen
+      - name: no breaking changes
+        if: github.event_name == 'pull_request'
+        working-directory: protocol
+        run: buf breaking --against "${{ github.server_url }}/${{ github.repository }}.git#branch=${{ github.base_ref }},subdir=protocol"

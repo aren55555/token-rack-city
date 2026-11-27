@@ -1,0 +1,36 @@
+[tools]
+go = "1.27.4"
+buf = "1.75.0"
+"go:google.golang.org/protobuf/cmd/protoc-gen-go" = "1.36.12"
+"go:google.golang.org/grpc/cmd/protoc-gen-go-grpc" = "1.6.2"
+"go:github.com/googleapis/api-linter/cmd/api-linter" = "1.72.0"
+
+[tasks.test]
+description = "Run all Go tests with the race detector"
+run = "for m in client protocol server; do (cd $m && go test -race ./...) || exit 1; done"
+
+[tasks.lint]
+description = "Check formatting and run go vet"
+run = """
+unformatted=$(gofmt -l client protocol server)
+if [ -n "$unformatted" ]; then echo "gofmt needed:"; echo "$unformatted"; exit 1; fi
+for m in client protocol server; do (cd $m && go vet ./...) || exit 1; done
+"""
+
+[tasks.proto]
+description = "Lint the .proto files (buf + Google api-linter) and regenerate Go code"
+dir = "protocol"
+run = """
+buf lint
+rm -rf .build && buf export . -o .build/all
+(cd .build/all && api-linter --set-exit-status trc/v1/*.proto)
+buf generate
+"""
+
+[tasks.fuzz]
+description = "Fuzz the log parsers for 30s each"
+dir = "client"
+run = """
+go test ./internal/source/claudecode/ -run '^$' -fuzz=FuzzLine -fuzztime=30s
+go test ./internal/source/codex/ -run '^$' -fuzz=FuzzLine -fuzztime=30s
+"""

@@ -9,7 +9,9 @@ many as you like. Each leaderboard (`trc-server`) is its own private group,
 hosted by whoever runs it, with a web UI for comparing usage by model, by tool,
 and over time.
 
-> **Status:** design phase. Nothing is built yet. See
+> **Status:** early development. `trc status` collects and shows your local
+> Claude Code and Codex usage, and `trc init` / `trc key` manage your
+> identity; leaderboards aren't built yet. See
 > [docs/DESIGN.md](docs/DESIGN.md) for the full design and open questions.
 
 ## How it works
@@ -28,12 +30,15 @@ and over time.
 - **`trc`**: a headless daemon and CLI for macOS, Linux and Windows. It sleeps
   until your tools write new usage, then sends hourly token counts to every
   leaderboard you've explicitly joined. It depends only on the Go standard
-  library, Google's gRPC/protobuf, and a zstd decoder for compressed Codex
-  logs.
+  library, Google's Go modules (gRPC, protobuf, `golang.org/x`), and a zstd
+  decoder for compressed Codex logs.
 - **`trc-server`**: a single-binary leaderboard with automatic TLS, embedded
   storage that stays within a disk budget, and a server-rendered web UI.
 - **Identity** is a key pair you own. Every call is signed with it, and key
-  rotation keeps your identity stable.
+  rotation keeps your identity stable. There is no recovery, so back it up:
+  `trc key export` writes a passphrase-protected file, and `trc key import`
+  also accepts an Ed25519 key from a password manager
+  (`op read "op://Private/trc/private key" | trc key import`).
 
 ## Joining a leaderboard
 
@@ -62,6 +67,33 @@ trc-server init --disk-budget 200MB   # prints a one-time owner invite
 ```
 
 A leaderboard instance *is* the group, and its owner decides who joins.
+
+## Development
+
+Tools are pinned with [mise](https://mise.jdx.dev): run `mise install` once in
+the repo to get Go, buf and the protobuf generators.
+
+```console
+mise run test     # all tests, with the race detector
+mise run lint     # gofmt + go vet
+mise run proto    # buf lint, Google api-linter, regenerate protocol/gen
+mise run fuzz     # fuzz the log parsers
+
+cd client && go run ./cmd/trc status    # your collected usage
+```
+
+The repo is a Go workspace of three modules: `client/` (`trc`), `server/`
+(`trc-server`) and `protocol/` (`.proto` files, generated code, and the
+identity key chain shared by both). The client may only depend on the
+standard library, Google's Go modules and klauspost/compress;
+`TestDependencyAllowlist` enforces this.
+
+Set `TRC_HOME` to a scratch directory to try `trc init` and `trc key` without
+touching your real identity.
+
+To share a log sample for a parser bug, run `trc debug scrub <file>`. It keeps
+only the fields trc reads (types, timestamps, IDs, models and token counts) and
+drops all prompts, code and paths.
 
 ## Contributing
 

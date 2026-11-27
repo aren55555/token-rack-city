@@ -33,7 +33,7 @@ was written. Items marked **TBD** are open; see
 
 | Component | What it is | Dependencies |
 |---|---|---|
-| `trc` | Headless daemon and CLI: onboarding, keys, status, pushing usage | Go standard library + `google.golang.org/grpc` + `google.golang.org/protobuf` + `github.com/klauspost/compress` (zstd, for compressed Codex logs) only (enforced by a CI allowlist) |
+| `trc` | Headless daemon and CLI: onboarding, keys, status, pushing usage | Go standard library, Google's Go modules (`google.golang.org/grpc`, `google.golang.org/protobuf`, `golang.org/x/*`: `crypto/ssh` to import OpenSSH keys, `term` for passphrase prompts, `sys/windows` for file access lists) and `github.com/klauspost/compress` (zstd, for compressed Codex logs) only, enforced by `TestDependencyAllowlist` |
 | `trc-server` | Leaderboard instance: gRPC API, storage, web UI | The above + `go.etcd.io/bbolt`, `github.com/go-webauthn/webauthn`, `golang.org/x/crypto/acme/autocert` |
 | `protocol/` | `.proto` definitions; these files are the protocol spec | protobuf / gRPC |
 
@@ -56,28 +56,63 @@ docs/
 ## 3. Identity and keys
 
 - **Key type:** Ed25519 only, including keys you bring yourself.
-- **Identity:** the fingerprint of your *first* key. **Rotation chain:** each
-  new key is signed by the previous one, and the server checks the chain, so
-  the ID stays the same.
+- **Identity:** the fingerprint of your *first* key: the first 160 bits of the
+  key's SHA-256 hash, written as 32 lowercase base32 characters (for example
+  `pozfcq37ul3qy3i23syjdwnkka7vpytn`). Every key has a fingerprint in the same
+  form, its key ID.
+- **Rotation chain:** a list of keys, oldest first; the last is current. Each
+  link is signed by the previous key and by the link's own key, which proves
+  its holder has the private key. Both signatures cover a context string, the
+  identity ID, the previous public key, the new public key and the link's
+  creation time in seconds. Verification checks every signature, that times
+  never go backwards and that no key repeats, and accepts at most 256 links.
+  The chain code is in `protocol/identity`, shared by `trc` and `trc-server`.
+  - **Servers** identify a member by the first *public key*, not by the first
+    link: importing the same key on two machines gives two first links with
+    different times. A server keeps the longest chain it has seen and refuses
+    keys that were rotated away.
 - **One identity on every instance.** Work and home instances see the same
   identity.
-- **Storage:** the private key is a file in the config directory, readable
-  only by its owner (`0600` on Unix, a user-only access list on Windows). The
-  standard library can't reach OS keychains.
+- **Storage:** `<trc home>/identity.json` holds the private key (PKCS #8) and
+  the chain, written atomically.
+  - **Unix:** the file is `0600` in a `0700` directory. Like OpenSSH, `trc`
+    refuses to use a key file that other users can read or write.
+  - **Windows:** a protected access list grants only the current user access
+    (`golang.org/x/sys/windows`).
+  - The standard library can't reach OS keychains.
 - **Rotation:** manual, with `trc key rotate`. `trc status` warns once a key
-  is older than 1 year by default; the instance owner can change this.
+  is older than 1 year by default; the instance owner can change this. Your
+  other machines keep the old key, which stops working once a leaderboard
+  sees the rotation. Move the new key to them with export and import (or
+  `trc key send`).
 - **No recovery.** A lost key means starting over with a new identity.
-  Instead, keys are easy to carry between machines:
-  - **Bring your own key:** import once, e.g. from 1Password with the `op`
-    CLI or a pasted key, then store it locally.
+  `trc init` says so and suggests an export. Instead, keys are easy to carry
+  between machines:
+  - **Bring your own key:** `trc key import` (or `trc init --import`) reads
+    an Ed25519 key in PKCS #8 PEM, which is what 1Password's `op read`
+    returns for an SSH key, or in OpenSSH format, with or without a
+    passphrase:
+    `op read "op://Private/trc/private key" | trc key import`. A bare key
+    starts a chain at import time; importing it on another machine gives the
+    same identity.
   - **Transfer through a leaderboard you've joined:** `trc key receive` on the
     new machine creates a temporary X25519 key pair and shows a code that
     includes a hash of its public half. `trc key send <code>` on the old
     machine checks the receiver's key against that hash and encrypts the
     identity key to it (X25519 + AES-GCM). The server only passes along
-    ciphertext and can't impersonate the receiver.
-  - **Export and import:** a passphrase-protected file (PBKDF2 + AES-GCM,
-    standard library only).
+    ciphertext and can't impersonate the receiver. This needs the relay, so
+    it ships with the server (M3).
+  - **Export and import:** `trc key export` writes a PEM block,
+    `TRC ENCRYPTED IDENTITY`, that holds the private key *and* the chain, so
+    the identity survives earlier rotations. PBKDF2-HMAC-SHA256 with 600,000
+    iterations (OWASP's 2023 guidance) derives an AES-256-GCM key; the salt,
+    iteration count and nonce are PEM headers. Passphrases need at least 12
+    characters, since the file can be attacked offline. Import accepts
+    100,000 to 10,000,000 iterations. `trc` won't replace a different
+    identity without `--replace`, or roll back to an older key of the same
+    identity.
+  - Passphrases are read from the terminal without echo
+    (`golang.org/x/term`), or from `--passphrase-file` in scripts.
 
 ## 4. Collecting usage (`trc`)
 
@@ -85,7 +120,22 @@ docs/
 
 - **Adapters:** a built-in adapter per tool. v1 ships **Claude Code** and
   **Codex**.
-  - Claude Code: `~/.claude*/projects/**/*.jsonl`.
+  - Claude Code: `~/.claude*/projects/**/*.jsonl`, or
+    `$CLAUDE_CONFIG_DIR/projects` if set. This includes subagent transcripts
+    in `<session>/subagents/`. Verified against real transcripts:
+    - Usage is on `assistant` lines in `message.usage`: `input_tokens`,
+      `output_tokens`, `cache_read_input_tokens`,
+      `cache_creation_input_tokens` (split into `cache_creation.ephemeral_5m`
+      and `ephemeral_1h`), and `output_tokens_details.thinking_tokens`. The
+      top-level `timestamp` gives the hour.
+    - **Each response is logged once per content block**, with the same
+      `message.id` and `requestId` on every copy. In a sample of 73 files,
+      10,849 usage lines held 4,920 unique responses, so counting every line
+      would overstate usage 2.2×. Responses are counted once per
+      `message.id`/`requestId` pair; if a later copy reports larger numbers
+      (a streaming update), only the increase is added.
+    - Lines with the model `<synthetic>` are generated locally, not API
+      calls, and are skipped.
   - Codex: JSONL "rollout" files at
     `$CODEX_HOME/sessions/YYYY/MM/DD/rollout-<timestamp>-<uuid>.jsonl`
     (`CODEX_HOME` defaults to `~/.codex`). These are readable with the
@@ -98,9 +148,14 @@ docs/
       `null`.
     - The model isn't on the `token_count` event. It comes from the most
       recent `turn_context` line (`payload.model`).
-    - Count by taking the difference between consecutive
-      `total_token_usage` values in a file, as ccusage does. That stays
-      correct if events are repeated.
+    - Count increases in the **session's** cumulative `total_token_usage`
+      (session ID from the `session_meta` line). Events whose total doesn't
+      exceed the session's previous total are skipped. This keeps resumed
+      sessions, whose new files replay earlier events, from being counted
+      twice, whichever file is read first.
+    - OpenAI-style counts are converted: `input_tokens` includes
+      `cached_input_tokens`, so input = input − cached and cache_read =
+      cached.
     - The format has changed between Codex releases, and these field paths
       come from community write-ups, not an official schema. The parser
       tests should include samples from several Codex versions.
@@ -135,6 +190,17 @@ One record shape for every tool:
 (tool, model_id, token_type, hour_bucket_utc) → count
 token_type ∈ {input, output, cache_read, cache_write, reasoning}
 ```
+
+- **Token types don't overlap, except reasoning.** `input` is uncached input
+  only. `reasoning` is a *subset* of `output`, since both Anthropic thinking
+  tokens and OpenAI reasoning tokens are reported and billed as output, so it
+  must never be added to `output`.
+- **Local state:** `trc` keeps read positions, deduplication entries and its
+  running totals in `<trc home>/state/usage.json`, written atomically. trc
+  home is `$TRC_HOME`, else `$XDG_CONFIG_HOME/trc`, else `%AppData%\trc` on
+  Windows and `~/.config/trc` elsewhere. Deduplication entries are kept for
+  400 days. A file is read from the start again if it shrinks or its first
+  bytes change; deduplication makes that harmless.
 
 - **Model IDs are sent raw.** The server maps them to model families and
   prices, so grouping improves without upgrading daemons.
@@ -290,7 +356,7 @@ command.
 | `trc join <invite-url>` | Join a leaderboard (creates a key if needed) |
 | `trc open [me \| compare <member>…]` | Open the board in your browser and print the URL; enrolls a passkey on a new browser |
 | `trc status` | Joined leaderboards, last push, queued data, key age |
-| `trc key rotate \| export \| import \| send \| receive` | Key management and moving keys between machines |
+| `trc key show \| rotate \| export \| import \| send \| receive` | Key management and moving keys between machines |
 | `trc service install \| uninstall` | launchd agent (macOS), systemd user unit (Linux), scheduled task at logon (Windows) |
 | `trc daemon` | Run in the foreground |
 | `trc admin invite [list \| revoke]`, `trc admin remove` | Owner commands (signed calls) |

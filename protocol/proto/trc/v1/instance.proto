@@ -1,0 +1,57 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Copyright (C) 2026 Aren Patel
+
+syntax = "proto3";
+
+package trc.v1;
+
+import "google/api/annotations.proto";
+import "google/api/client.proto";
+import "google/api/field_behavior.proto";
+import "google/api/resource.proto";
+
+option go_package = "github.com/aren55555/token-rack-city/protocol/gen/go/trc/v1;trcv1";
+option java_multiple_files = true;
+option java_outer_classname = "InstanceProto";
+option java_package = "io.github.aren55555.trc.v1";
+
+// InstanceService describes the leaderboard instance a peer is talking to.
+service InstanceService {
+  // Gets the instance's public description, including where its web UI
+  // lives. Clients cache this and refresh it on each push.
+  rpc GetInstance(GetInstanceRequest) returns (Instance) {
+    option (google.api.http) = {get: "/v1/{name=instance}"};
+    option (google.api.method_signature) = "name";
+  }
+}
+
+// A leaderboard instance. Each instance is one group of members.
+message Instance {
+  option (google.api.resource) = {
+    type: "token-rack-city.aren55555.github.io/Instance"
+    pattern: "instance"
+    singular: "instance"
+    plural: "instances"
+  };
+
+  // The resource name of the instance. Always `instance`.
+  string name = 1 [(google.api.field_behavior) = IDENTIFIER];
+
+  // Human-readable name of the instance, e.g. "Alice's Rack City".
+  string display_name = 2 [(google.api.field_behavior) = OUTPUT_ONLY];
+
+  // URL of the instance's web UI.
+  string web_uri = 3 [(google.api.field_behavior) = OUTPUT_ONLY];
+
+  // Number of current members.
+  int32 member_count = 4 [(google.api.field_behavior) = OUTPUT_ONLY];
+}
+
+// Request message for InstanceService.GetInstance.
+message GetInstanceRequest {
+  // The name of the instance to get. Format: `instance`.
+  string name = 1 [
+    (google.api.field_behavior) = REQUIRED,
+    (google.api.resource_reference).type = "token-rack-city.aren55555.github.io/Instance"
+  ];
+}
