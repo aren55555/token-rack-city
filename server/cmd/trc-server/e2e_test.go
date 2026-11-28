@@ -1,0 +1,252 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Copyright (C) 2026 Aren Patel
+
+package main
+
+import (
+	"bufio"
+	"bytes"
+	"context"
+	"io"
+	"log/slog"
+	"net"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"regexp"
+	"runtime"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/aren55555/token-rack-city/protocol/discovery"
+	trcv1 "github.com/aren55555/token-rack-city/protocol/gen/go/trc/v1"
+	"github.com/aren55555/token-rack-city/server/internal/store"
+)
+
+// buildTRC compiles the trc client into dir.
+func buildTRC(t *testing.T, dir string) string {
+	t.Helper()
+	bin := filepath.Join(dir, "trc")
+	if runtime.GOOS == "windows" {
+		bin += ".exe"
+	}
+	// Prefer the toolchain running this test; fall back to go on the PATH.
+	goTool := "go"
+	if root := runtime.GOROOT(); root != "" {
+		if p, err := exec.LookPath(filepath.Join(root, "bin", "go")); err == nil {
+			goTool = p
+		}
+	}
+	cmd := exec.Command(goTool, "build", "-o", bin, "./cmd/trc")
+	cmd.Dir = filepath.Join("..", "..", "..", "client")
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("building trc: %v\n%s", err, out)
+	}
+	return bin
+}
+
+// machine is one computer running trc, with its own home directory.
+type machine struct {
+	t    *testing.T
+	bin  string
+	home string
+}
+
+func (m *machine) env() []string {
+	client := filepath.Join("..", "..", "..", "client", "internal", "source")
+	abs := func(p string) string { a, _ := filepath.Abs(p); return a }
+	return append(os.Environ(),
+		"HOME="+m.home, "USERPROFILE="+m.home, "XDG_CONFIG_HOME=", "AppData="+m.home,
+		"TRC_HOME="+filepath.Join(m.home, "trc"),
+		"CLAUDE_CONFIG_DIR="+abs(filepath.Join(client, "claudecode", "testdata")),
+		"CODEX_HOME="+abs(filepath.Join(client, "codex", "testdata")),
+	)
+}
+
+// run runs trc and returns its combined output.
+func (m *machine) run(args ...string) (string, error) {
+	m.t.Helper()
+	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, m.bin, args...)
+	cmd.Env = m.env()
+	out, err := cmd.CombinedOutput()
+	return string(out), err
+}
+
+func (m *machine) must(args ...string) string {
+	m.t.Helper()
+	out, err := m.run(args...)
+	if err != nil {
+		m.t.Fatalf("trc %s: %v\n%s", strings.Join(args, " "), err, out)
+	}
+	return out
+}
+
+func contains(t *testing.T, out string, want ...string) {
+	t.Helper()
+	for _, w := range want {
+		if !strings.Contains(out, w) {
+			t.Errorf("output lacks %q:\n%s", w, out)
+		}
+	}
+}
+
+var urlPattern = regexp.MustCompile(`http://\S+/join/\S+`)
+
+func TestEndToEnd(t *testing.T) {
+	if testing.Short() {
+		t.Skip("builds and runs the trc binary")
+	}
+	tmp := t.TempDir()
+	bin := buildTRC(t, tmp)
+
+	webLis, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	grpcLis, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	webURL := "http://" + webLis.Addr().String()
+	data := filepath.Join(tmp, "data")
+
+	var out bytes.Buffer
+	if code := run(context.Background(), []string{"init", "--data", data, "--name", "E2E Board", "--url", webURL, "--disk-budget", "50MB"}, &out, &out); code != 0 {
+		t.Fatalf("init: %s", out.String())
+	}
+	ownerURL := urlPattern.FindString(out.String())
+	if ownerURL == "" {
+		t.Fatalf("no owner invite in:\n%s", out.String())
+	}
+
+	st, err := store.Open(data)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	ctx, cancel := context.WithCancel(context.Background())
+	served := make(chan error, 1)
+	go func() {
+		served <- serve(ctx, st, slog.New(slog.NewTextHandler(io.Discard, nil)), webLis, grpcLis, nil,
+			discovery.Document{GRPCTarget: grpcLis.Addr().String()})
+	}()
+	defer func() {
+		cancel()
+		if err := <-served; err != nil {
+			t.Errorf("serve: %v", err)
+		}
+	}()
+
+	output := func(member string) int64 {
+		t.Helper()
+		tot, err := st.Totals(time.Time{}, time.Now().Add(time.Hour))
+		if err != nil {
+			t.Fatal(err)
+		}
+		var n int64
+		for k, v := range tot {
+			if k.Member == member && k.Type == trcv1.TokenType_OUTPUT {
+				n += v
+			}
+		}
+		return n
+	}
+	idOf := func(m *machine) string {
+		t.Helper()
+		return regexp.MustCompile(`Identity: +(\S+)`).FindStringSubmatch(m.must("key", "show"))[1]
+	}
+	newMachine := func(name string) *machine {
+		return &machine{t: t, bin: bin, home: filepath.Join(tmp, name)}
+	}
+
+	// The owner joins and pushes the fixtures' usage.
+	laptop := newMachine("laptop")
+	o := laptop.must("join", ownerURL, "--name", "Olive")
+	contains(t, o, "Created your identity", "Board: E2E Board", `Joined as "Olive" (owner)`, "sent ")
+	ownerID := idOf(laptop)
+	// 364 output tokens across the Claude Code and Codex fixtures.
+	if got := output(ownerID); got != 364 {
+		t.Errorf("owner output on the board = %d, want 364", got)
+	}
+	contains(t, laptop.must("push"), "up to date")
+	contains(t, laptop.must("status"), "Boards", "pushed ")
+
+	// The owner invites Bea.
+	inv := laptop.must("admin", "invite", "--uses", "2")
+	beaURL := urlPattern.FindString(inv)
+	if beaURL == "" {
+		t.Fatalf("no invite URL in:\n%s", inv)
+	}
+	contains(t, laptop.must("admin", "invite", "list"), "0 of 2")
+	bea := newMachine("bea")
+	contains(t, bea.must("join", beaURL, "--name", "Bea"), `Joined as "Bea" (member)`)
+	beaID := idOf(bea)
+	contains(t, laptop.must("members"), "Olive (owner) (you)", "Bea")
+	out2, err := bea.run("admin", "invite")
+	if err == nil || !strings.Contains(out2, "only the owner") {
+		t.Errorf("member creating an invite: %v\n%s", err, out2)
+	}
+
+	// The owner moves the identity to a desktop through the board. The
+	// desktop sees the same logs (as if ~/.claude were copied), but its
+	// history mustn't be counted again.
+	desktop := newMachine("desktop")
+	recv := exec.Command(bin, "key", "receive", webURL)
+	recv.Env = desktop.env()
+	pipe, _ := recv.StdoutPipe()
+	recv.Stderr = recv.Stdout
+	if err := recv.Start(); err != nil {
+		t.Fatal(err)
+	}
+	var recvOut strings.Builder
+	sc := bufio.NewScanner(pipe)
+	code := ""
+	for sc.Scan() {
+		recvOut.WriteString(sc.Text() + "\n")
+		if f := strings.Fields(sc.Text()); len(f) == 4 && f[0] == "trc" && f[2] == "send" {
+			code = f[3]
+			break
+		}
+	}
+	if code == "" {
+		t.Fatalf("no transfer code from receive:\n%s", recvOut.String())
+	}
+	contains(t, laptop.must("key", "send", code), "Sent identity "+ownerID)
+	rest, _ := io.ReadAll(pipe)
+	recvOut.Write(rest)
+	if err := recv.Wait(); err != nil {
+		t.Fatalf("receive: %v\n%s", err, recvOut.String())
+	}
+	contains(t, recvOut.String(), "Received your identity", "already reports to this board from another device")
+	if idOf(desktop) != ownerID {
+		t.Error("desktop has a different identity")
+	}
+	contains(t, desktop.must("push"), "up to date")
+	if got := output(ownerID); got != 364 {
+		t.Errorf("owner output after adding a desktop = %d, want 364 (no double count)", got)
+	}
+
+	// Rotating on the laptop retires the key the desktop holds.
+	contains(t, laptop.must("key", "rotate"), "now uses the new key")
+	contains(t, laptop.must("push"), "up to date")
+	stale, err := desktop.run("push")
+	if err == nil || !strings.Contains(stale, "rotated away") {
+		t.Errorf("push with a rotated-away key: %v\n%s", err, stale)
+	}
+
+	// Bea leaves; her usage goes with her.
+	if output(beaID) != 364 {
+		t.Errorf("Bea's output = %d, want 364", output(beaID))
+	}
+	contains(t, bea.must("leave"), "Left E2E Board", "deleted your usage")
+	if got := output(beaID); got != 0 {
+		t.Errorf("Bea's output after leaving = %d", got)
+	}
+	contains(t, laptop.must("members"), "Olive")
+	if strings.Contains(laptop.must("members"), "Bea") {
+		t.Error("Bea still listed after leaving")
+	}
+}

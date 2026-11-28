@@ -9,9 +9,9 @@ many as you like. Each leaderboard (`trc-server`) is its own private group,
 hosted by whoever runs it, with a web UI for comparing usage by model, by tool,
 and over time.
 
-> **Status:** early development. `trc status` collects and shows your local
-> Claude Code and Codex usage, and `trc init` / `trc key` manage your
-> identity; leaderboards aren't built yet. See
+> **Status:** early development. You can run a board, join it, and push
+> usage with `trc push`; the background daemon, the web leaderboard and
+> packages aren't built yet. See
 > [docs/DESIGN.md](docs/DESIGN.md) for the full design and open questions.
 
 ## How it works
@@ -63,8 +63,14 @@ content are never sent. Data goes only to leaderboards you've joined.
 Anyone can run a leaderboard:
 
 ```console
-trc-server init --disk-budget 200MB   # prints a one-time owner invite
+trc-server init --name "Acme Engineering" --url https://board.example.com \
+                --disk-budget 200MB   # prints a one-time owner invite
+trc-server run                        # gets a certificate from Let's Encrypt
 ```
+
+The web UI is served on port 443 and the gRPC API on 7443. With your own
+certificate, pass `--tls-cert` and `--tls-key`. Every member's usage is signed
+by their own key, so the host can't fake or edit it.
 
 A leaderboard instance *is* the group, and its owner decides who joins.
 
@@ -77,19 +83,29 @@ the repo to get Go, buf and the protobuf generators.
 mise run test     # all tests, with the race detector
 mise run lint     # gofmt + go vet
 mise run proto    # buf lint, Google api-linter, regenerate protocol/gen
-mise run fuzz     # fuzz the log parsers
+mise run fuzz     # fuzz the log and config parsers
 
 cd client && go run ./cmd/trc status    # your collected usage
 ```
 
 The repo is a Go workspace of three modules: `client/` (`trc`), `server/`
 (`trc-server`) and `protocol/` (`.proto` files, generated code, and the
-identity key chain shared by both). The client may only depend on the
+signing and key-chain code both share). The client may only depend on the
 standard library, Google's Go modules and klauspost/compress;
 `TestDependencyAllowlist` enforces this.
 
-Set `TRC_HOME` to a scratch directory to try `trc init` and `trc key` without
-touching your real identity.
+Set `TRC_HOME` to a scratch directory to try `trc` without touching your real
+identity. To try a board locally:
+
+```console
+cd server && go run ./cmd/trc-server init --data /tmp/board --name Test \
+    --url http://127.0.0.1:8080 --disk-budget 50MB
+go run ./cmd/trc-server run --data /tmp/board &
+cd ../client && TRC_HOME=/tmp/trc go run ./cmd/trc join <owner invite URL>
+```
+
+`server/cmd/trc-server/e2e_test.go` does the same with several machines:
+joining, inviting, moving a key, rotating it and leaving.
 
 To share a log sample for a parser bug, run `trc debug scrub <file>`. It keeps
 only the fields trc reads (types, timestamps, IDs, models and token counts) and

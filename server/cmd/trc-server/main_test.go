@@ -5,6 +5,7 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"strings"
 	"testing"
 
@@ -14,7 +15,7 @@ import (
 // The AGPL Section 7(b) terms require the attribution in --version output.
 func TestVersionIncludesAttribution(t *testing.T) {
 	var out bytes.Buffer
-	if code := run([]string{"--version"}, &out, &out); code != 0 {
+	if code := run(context.Background(), []string{"--version"}, &out, &out); code != 0 {
 		t.Fatalf("exit code %d", code)
 	}
 	if !strings.Contains(out.String(), buildinfo.Attribution) {

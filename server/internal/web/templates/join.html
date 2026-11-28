@@ -1,0 +1,14 @@
+{{template "head" .}}
+<h1>Join {{.Instance}}</h1>
+{{if .Valid}}
+<p>You've been invited to this token-rack-city leaderboard. Joining shares only
+token counts (tool, model, token type and hour) from your Claude Code and
+Codex usage. Never prompts, code or file names.</p>
+<p>With <code>trc</code> installed, run:</p>
+<pre>trc join {{.JoinURL}}</pre>
+<p>This invite expires {{.Expires.Format "Mon 2 Jan 2006 15:04 MST"}}.</p>
+{{else}}
+<p>This invite is wrong, used up or expired. Ask the person who sent it for a
+new one.</p>
+{{end}}
+{{template "foot" .}}

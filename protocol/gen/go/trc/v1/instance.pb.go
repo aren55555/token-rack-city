@@ -25,6 +25,59 @@ const (
 	_ = protoimpl.EnforceVersion(protoimpl.MaxVersion - 20)
 )
 
+// What happens to a member's usage when they leave or are removed.
+type Instance_LeavePolicy int32
+
+const (
+	// Not specified; treated as `DELETE_DATA`.
+	Instance_LEAVE_POLICY_UNSPECIFIED Instance_LeavePolicy = 0
+	// The member's usage is deleted.
+	Instance_DELETE_DATA Instance_LeavePolicy = 1
+	// The member's usage is kept and shown as inactive.
+	Instance_KEEP_INACTIVE Instance_LeavePolicy = 2
+)
+
+// Enum value maps for Instance_LeavePolicy.
+var (
+	Instance_LeavePolicy_name = map[int32]string{
+		0: "LEAVE_POLICY_UNSPECIFIED",
+		1: "DELETE_DATA",
+		2: "KEEP_INACTIVE",
+	}
+	Instance_LeavePolicy_value = map[string]int32{
+		"LEAVE_POLICY_UNSPECIFIED": 0,
+		"DELETE_DATA":              1,
+		"KEEP_INACTIVE":            2,
+	}
+)
+
+func (x Instance_LeavePolicy) Enum() *Instance_LeavePolicy {
+	p := new(Instance_LeavePolicy)
+	*p = x
+	return p
+}
+
+func (x Instance_LeavePolicy) String() string {
+	return protoimpl.X.EnumStringOf(x.Descriptor(), protoreflect.EnumNumber(x))
+}
+
+func (Instance_LeavePolicy) Descriptor() protoreflect.EnumDescriptor {
+	return file_trc_v1_instance_proto_enumTypes[0].Descriptor()
+}
+
+func (Instance_LeavePolicy) Type() protoreflect.EnumType {
+	return &file_trc_v1_instance_proto_enumTypes[0]
+}
+
+func (x Instance_LeavePolicy) Number() protoreflect.EnumNumber {
+	return protoreflect.EnumNumber(x)
+}
+
+// Deprecated: Use Instance_LeavePolicy.Descriptor instead.
+func (Instance_LeavePolicy) EnumDescriptor() ([]byte, []int) {
+	return file_trc_v1_instance_proto_rawDescGZIP(), []int{0, 0}
+}
+
 // A leaderboard instance. Each instance is one group of members.
 type Instance struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
@@ -35,7 +88,11 @@ type Instance struct {
 	// URL of the instance's web UI.
 	WebUri string `protobuf:"bytes,3,opt,name=web_uri,json=webUri,proto3" json:"web_uri,omitempty"`
 	// Number of current members.
-	MemberCount   int32 `protobuf:"varint,4,opt,name=member_count,json=memberCount,proto3" json:"member_count,omitempty"`
+	MemberCount int32 `protobuf:"varint,4,opt,name=member_count,json=memberCount,proto3" json:"member_count,omitempty"`
+	// The owner's member resource name, if the owner has joined.
+	Owner string `protobuf:"bytes,5,opt,name=owner,proto3" json:"owner,omitempty"`
+	// What happens to a member's usage when they leave or are removed.
+	LeavePolicy   Instance_LeavePolicy `protobuf:"varint,6,opt,name=leave_policy,json=leavePolicy,proto3,enum=trc.v1.Instance_LeavePolicy" json:"leave_policy,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -98,6 +155,20 @@ func (x *Instance) GetMemberCount() int32 {
 	return 0
 }
 
+func (x *Instance) GetOwner() string {
+	if x != nil {
+		return x.Owner
+	}
+	return ""
+}
+
+func (x *Instance) GetLeavePolicy() Instance_LeavePolicy {
+	if x != nil {
+		return x.LeavePolicy
+	}
+	return Instance_LEAVE_POLICY_UNSPECIFIED
+}
+
 // Request message for InstanceService.GetInstance.
 type GetInstanceRequest struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
@@ -144,22 +215,171 @@ func (x *GetInstanceRequest) GetName() string {
 	return ""
 }
 
+// Request message for InstanceService.JoinInstance.
+type JoinInstanceRequest struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The name of the instance to join. Format: `instance`.
+	Name string `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
+	// The invite code from the invite URL. Not needed if the identity is
+	// already a member.
+	InviteCode string `protobuf:"bytes,2,opt,name=invite_code,json=inviteCode,proto3" json:"invite_code,omitempty"`
+	// The joining identity's key chain. The call is signed by its current key.
+	KeyChain *KeyChain `protobuf:"bytes,3,opt,name=key_chain,json=keyChain,proto3" json:"key_chain,omitempty"`
+	// The name to show for the new member on this instance. Ignored if the
+	// identity is already a member.
+	DisplayName string `protobuf:"bytes,4,opt,name=display_name,json=displayName,proto3" json:"display_name,omitempty"`
+	// A unique ID for this request, so it can be retried safely (AIP-155).
+	RequestId     string `protobuf:"bytes,5,opt,name=request_id,json=requestId,proto3" json:"request_id,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *JoinInstanceRequest) Reset() {
+	*x = JoinInstanceRequest{}
+	mi := &file_trc_v1_instance_proto_msgTypes[2]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *JoinInstanceRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*JoinInstanceRequest) ProtoMessage() {}
+
+func (x *JoinInstanceRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_trc_v1_instance_proto_msgTypes[2]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use JoinInstanceRequest.ProtoReflect.Descriptor instead.
+func (*JoinInstanceRequest) Descriptor() ([]byte, []int) {
+	return file_trc_v1_instance_proto_rawDescGZIP(), []int{2}
+}
+
+func (x *JoinInstanceRequest) GetName() string {
+	if x != nil {
+		return x.Name
+	}
+	return ""
+}
+
+func (x *JoinInstanceRequest) GetInviteCode() string {
+	if x != nil {
+		return x.InviteCode
+	}
+	return ""
+}
+
+func (x *JoinInstanceRequest) GetKeyChain() *KeyChain {
+	if x != nil {
+		return x.KeyChain
+	}
+	return nil
+}
+
+func (x *JoinInstanceRequest) GetDisplayName() string {
+	if x != nil {
+		return x.DisplayName
+	}
+	return ""
+}
+
+func (x *JoinInstanceRequest) GetRequestId() string {
+	if x != nil {
+		return x.RequestId
+	}
+	return ""
+}
+
+// Response message for InstanceService.JoinInstance.
+type JoinInstanceResponse struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The new or existing member.
+	Member        *Member `protobuf:"bytes,1,opt,name=member,proto3" json:"member,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *JoinInstanceResponse) Reset() {
+	*x = JoinInstanceResponse{}
+	mi := &file_trc_v1_instance_proto_msgTypes[3]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *JoinInstanceResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*JoinInstanceResponse) ProtoMessage() {}
+
+func (x *JoinInstanceResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_trc_v1_instance_proto_msgTypes[3]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use JoinInstanceResponse.ProtoReflect.Descriptor instead.
+func (*JoinInstanceResponse) Descriptor() ([]byte, []int) {
+	return file_trc_v1_instance_proto_rawDescGZIP(), []int{3}
+}
+
+func (x *JoinInstanceResponse) GetMember() *Member {
+	if x != nil {
+		return x.Member
+	}
+	return nil
+}
+
 var File_trc_v1_instance_proto protoreflect.FileDescriptor
 
 const file_trc_v1_instance_proto_rawDesc = "" +
 	"\n" +
-	"\x15trc/v1/instance.proto\x12\x06trc.v1\x1a\x1cgoogle/api/annotations.proto\x1a\x17google/api/client.proto\x1a\x1fgoogle/api/field_behavior.proto\x1a\x19google/api/resource.proto\"\xe7\x01\n" +
+	"\x15trc/v1/instance.proto\x12\x06trc.v1\x1a\x1cgoogle/api/annotations.proto\x1a\x17google/api/client.proto\x1a\x1fgoogle/api/field_behavior.proto\x1a\x1bgoogle/api/field_info.proto\x1a\x19google/api/resource.proto\x1a\x13trc/v1/member.proto\"\xca\x03\n" +
 	"\bInstance\x12\x18\n" +
 	"\x04name\x18\x01 \x01(\tB\x04\xe2A\x01\bR\x04name\x12'\n" +
 	"\fdisplay_name\x18\x02 \x01(\tB\x04\xe2A\x01\x03R\vdisplayName\x12\x1d\n" +
 	"\aweb_uri\x18\x03 \x01(\tB\x04\xe2A\x01\x03R\x06webUri\x12'\n" +
-	"\fmember_count\x18\x04 \x01(\x05B\x04\xe2A\x01\x03R\vmemberCount:P\xeaAM\n" +
+	"\fmember_count\x18\x04 \x01(\x05B\x04\xe2A\x01\x03R\vmemberCount\x12I\n" +
+	"\x05owner\x18\x05 \x01(\tB3\xe2A\x01\x03\xfaA,\n" +
+	"*token-rack-city.aren55555.github.io/MemberR\x05owner\x12E\n" +
+	"\fleave_policy\x18\x06 \x01(\x0e2\x1c.trc.v1.Instance.LeavePolicyB\x04\xe2A\x01\x03R\vleavePolicy\"O\n" +
+	"\vLeavePolicy\x12\x1c\n" +
+	"\x18LEAVE_POLICY_UNSPECIFIED\x10\x00\x12\x0f\n" +
+	"\vDELETE_DATA\x10\x01\x12\x11\n" +
+	"\rKEEP_INACTIVE\x10\x02:P\xeaAM\n" +
 	",token-rack-city.aren55555.github.io/Instance\x12\binstance*\tinstances2\binstance\"_\n" +
 	"\x12GetInstanceRequest\x12I\n" +
 	"\x04name\x18\x01 \x01(\tB5\xe2A\x01\x02\xfaA.\n" +
-	",token-rack-city.aren55555.github.io/InstanceR\x04name2r\n" +
+	",token-rack-city.aren55555.github.io/InstanceR\x04name\"\x92\x02\n" +
+	"\x13JoinInstanceRequest\x12I\n" +
+	"\x04name\x18\x01 \x01(\tB5\xe2A\x01\x02\xfaA.\n" +
+	",token-rack-city.aren55555.github.io/InstanceR\x04name\x12%\n" +
+	"\vinvite_code\x18\x02 \x01(\tB\x04\xe2A\x01\x01R\n" +
+	"inviteCode\x123\n" +
+	"\tkey_chain\x18\x03 \x01(\v2\x10.trc.v1.KeyChainB\x04\xe2A\x01\x02R\bkeyChain\x12'\n" +
+	"\fdisplay_name\x18\x04 \x01(\tB\x04\xe2A\x01\x01R\vdisplayName\x12+\n" +
+	"\n" +
+	"request_id\x18\x05 \x01(\tB\f\xe2A\x01\x01\xe2\x8c\xcf\xd7\b\x02\b\x01R\trequestId\">\n" +
+	"\x14JoinInstanceResponse\x12&\n" +
+	"\x06member\x18\x01 \x01(\v2\x0e.trc.v1.MemberR\x06member2\xe2\x01\n" +
 	"\x0fInstanceService\x12_\n" +
-	"\vGetInstance\x12\x1a.trc.v1.GetInstanceRequest\x1a\x10.trc.v1.Instance\"\"\xdaA\x04name\x82\xd3\xe4\x93\x02\x15\x12\x13/v1/{name=instance}Bp\n" +
+	"\vGetInstance\x12\x1a.trc.v1.GetInstanceRequest\x1a\x10.trc.v1.Instance\"\"\xdaA\x04name\x82\xd3\xe4\x93\x02\x15\x12\x13/v1/{name=instance}\x12n\n" +
+	"\fJoinInstance\x12\x1b.trc.v1.JoinInstanceRequest\x1a\x1c.trc.v1.JoinInstanceResponse\"#\x82\xd3\xe4\x93\x02\x1d:\x01*\"\x18/v1/{name=instance}:joinBp\n" +
 	"\x1aio.github.aren55555.trc.v1B\rInstanceProtoP\x01ZAgithub.com/aren55555/token-rack-city/protocol/gen/go/trc/v1;trcv1b\x06proto3"
 
 var (
@@ -174,19 +394,30 @@ func file_trc_v1_instance_proto_rawDescGZIP() []byte {
 	return file_trc_v1_instance_proto_rawDescData
 }
 
-var file_trc_v1_instance_proto_msgTypes = make([]protoimpl.MessageInfo, 2)
+var file_trc_v1_instance_proto_enumTypes = make([]protoimpl.EnumInfo, 1)
+var file_trc_v1_instance_proto_msgTypes = make([]protoimpl.MessageInfo, 4)
 var file_trc_v1_instance_proto_goTypes = []any{
-	(*Instance)(nil),           // 0: trc.v1.Instance
-	(*GetInstanceRequest)(nil), // 1: trc.v1.GetInstanceRequest
+	(Instance_LeavePolicy)(0),    // 0: trc.v1.Instance.LeavePolicy
+	(*Instance)(nil),             // 1: trc.v1.Instance
+	(*GetInstanceRequest)(nil),   // 2: trc.v1.GetInstanceRequest
+	(*JoinInstanceRequest)(nil),  // 3: trc.v1.JoinInstanceRequest
+	(*JoinInstanceResponse)(nil), // 4: trc.v1.JoinInstanceResponse
+	(*KeyChain)(nil),             // 5: trc.v1.KeyChain
+	(*Member)(nil),               // 6: trc.v1.Member
 }
 var file_trc_v1_instance_proto_depIdxs = []int32{
-	1, // 0: trc.v1.InstanceService.GetInstance:input_type -> trc.v1.GetInstanceRequest
-	0, // 1: trc.v1.InstanceService.GetInstance:output_type -> trc.v1.Instance
-	1, // [1:2] is the sub-list for method output_type
-	0, // [0:1] is the sub-list for method input_type
-	0, // [0:0] is the sub-list for extension type_name
-	0, // [0:0] is the sub-list for extension extendee
-	0, // [0:0] is the sub-list for field type_name
+	0, // 0: trc.v1.Instance.leave_policy:type_name -> trc.v1.Instance.LeavePolicy
+	5, // 1: trc.v1.JoinInstanceRequest.key_chain:type_name -> trc.v1.KeyChain
+	6, // 2: trc.v1.JoinInstanceResponse.member:type_name -> trc.v1.Member
+	2, // 3: trc.v1.InstanceService.GetInstance:input_type -> trc.v1.GetInstanceRequest
+	3, // 4: trc.v1.InstanceService.JoinInstance:input_type -> trc.v1.JoinInstanceRequest
+	1, // 5: trc.v1.InstanceService.GetInstance:output_type -> trc.v1.Instance
+	4, // 6: trc.v1.InstanceService.JoinInstance:output_type -> trc.v1.JoinInstanceResponse
+	5, // [5:7] is the sub-list for method output_type
+	3, // [3:5] is the sub-list for method input_type
+	3, // [3:3] is the sub-list for extension type_name
+	3, // [3:3] is the sub-list for extension extendee
+	0, // [0:3] is the sub-list for field type_name
 }
 
 func init() { file_trc_v1_instance_proto_init() }
@@ -194,18 +425,20 @@ func file_trc_v1_instance_proto_init() {
 	if File_trc_v1_instance_proto != nil {
 		return
 	}
+	file_trc_v1_member_proto_init()
 	type x struct{}
 	out := protoimpl.TypeBuilder{
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_trc_v1_instance_proto_rawDesc), len(file_trc_v1_instance_proto_rawDesc)),
-			NumEnums:      0,
-			NumMessages:   2,
+			NumEnums:      1,
+			NumMessages:   4,
 			NumExtensions: 0,
 			NumServices:   1,
 		},
 		GoTypes:           file_trc_v1_instance_proto_goTypes,
 		DependencyIndexes: file_trc_v1_instance_proto_depIdxs,
+		EnumInfos:         file_trc_v1_instance_proto_enumTypes,
 		MessageInfos:      file_trc_v1_instance_proto_msgTypes,
 	}.Build()
 	File_trc_v1_instance_proto = out.File

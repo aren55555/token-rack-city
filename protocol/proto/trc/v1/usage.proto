@@ -1,0 +1,182 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Copyright (C) 2026 Aren Patel
+
+syntax = "proto3";
+
+package trc.v1;
+
+import "google/api/annotations.proto";
+import "google/api/client.proto";
+import "google/api/field_behavior.proto";
+import "google/api/field_info.proto";
+import "google/api/resource.proto";
+import "google/protobuf/timestamp.proto";
+
+option go_package = "github.com/aren55555/token-rack-city/protocol/gen/go/trc/v1;trcv1";
+option java_multiple_files = true;
+option java_outer_classname = "UsageProto";
+option java_package = "io.github.aren55555.trc.v1";
+
+// UsageService receives token usage from members' devices.
+service UsageService {
+  // Gets a device, including the last time it reported.
+  rpc GetDevice(GetDeviceRequest) returns (Device) {
+    option (google.api.http) = {get: "/v1/{name=members/*/devices/*}"};
+    option (google.api.method_signature) = "name";
+  }
+
+  // Lists a member's devices.
+  rpc ListDevices(ListDevicesRequest) returns (ListDevicesResponse) {
+    option (google.api.http) = {get: "/v1/{parent=members/*}/devices"};
+    option (google.api.method_signature) = "parent";
+  }
+
+  // Reports a device's usage. The device is created on its first report.
+  //
+  // Each record holds the device's running totals for one hour, which only
+  // grow. A record replaces the stored one for the same hour only if no
+  // count went down, so retries and reordering are harmless.
+  rpc ReportUsage(ReportUsageRequest) returns (ReportUsageResponse) {
+    option (google.api.http) = {
+      post: "/v1/{device=members/*/devices/*}:reportUsage"
+      body: "*"
+    };
+  }
+}
+
+// One install of trc reporting a member's usage. Each device's totals are
+// counted separately and added together.
+message Device {
+  option (google.api.resource) = {
+    type: "token-rack-city.aren55555.github.io/Device"
+    pattern: "members/{member}/devices/{device}"
+    singular: "device"
+    plural: "devices"
+  };
+
+  // The resource name of the device. The device ID is random and chosen by
+  // the install. Format: `members/{member}/devices/{device}`.
+  string name = 1 [(google.api.field_behavior) = IDENTIFIER];
+
+  // When the device first reported.
+  google.protobuf.Timestamp create_time = 2 [(google.api.field_behavior) = OUTPUT_ONLY];
+
+  // When the device last reported.
+  google.protobuf.Timestamp last_report_time = 3 [(google.api.field_behavior) = OUTPUT_ONLY];
+}
+
+// A device's running totals for one UTC hour, signed by the member's key.
+message HourRecord {
+  // One count.
+  message Count {
+    // The tool that used the tokens, e.g. `claude-code` or `codex`.
+    string tool = 1 [(google.api.field_behavior) = REQUIRED];
+
+    // The raw model ID, e.g. `claude-opus-5-5`.
+    string model = 2 [(google.api.field_behavior) = REQUIRED];
+
+    // The kind of token.
+    TokenType token_type = 3 [(google.api.field_behavior) = REQUIRED];
+
+    // The number of tokens.
+    int64 count = 4 [(google.api.field_behavior) = REQUIRED];
+  }
+
+  // The start of the hour.
+  google.protobuf.Timestamp hour_time = 1 [(google.api.field_behavior) = REQUIRED];
+
+  // The totals, one per tool, model and token type.
+  repeated Count counts = 2 [(google.api.field_behavior) = REQUIRED];
+
+  // The Ed25519 signature of the member's key over the record, as defined
+  // in protocol/record. Anyone with the record and the member's key chain
+  // can check it.
+  bytes signature = 3 [(google.api.field_behavior) = REQUIRED];
+}
+
+// Request message for UsageService.GetDevice.
+message GetDeviceRequest {
+  // The name of the device. Format: `members/{member}/devices/{device}`.
+  string name = 1 [
+    (google.api.field_behavior) = REQUIRED,
+    (google.api.resource_reference).type = "token-rack-city.aren55555.github.io/Device"
+  ];
+}
+
+// Request message for UsageService.ListDevices.
+message ListDevicesRequest {
+  // The member whose devices to list. Format: `members/{member}`.
+  string parent = 1 [
+    (google.api.field_behavior) = REQUIRED,
+    (google.api.resource_reference).child_type = "token-rack-city.aren55555.github.io/Device"
+  ];
+
+  // The maximum number of devices to return. The server may return fewer.
+  int32 page_size = 2 [(google.api.field_behavior) = OPTIONAL];
+
+  // A page token from a previous `ListDevices` call.
+  string page_token = 3 [(google.api.field_behavior) = OPTIONAL];
+}
+
+// Response message for UsageService.ListDevices.
+message ListDevicesResponse {
+  // The devices.
+  repeated Device devices = 1;
+
+  // A token for the next page, or empty if there are no more.
+  string next_page_token = 2;
+}
+
+// Request message for UsageService.ReportUsage.
+message ReportUsageRequest {
+  // The reporting device. Format: `members/{member}/devices/{device}`.
+  string device = 1 [
+    (google.api.field_behavior) = REQUIRED,
+    (google.api.resource_reference).type = "token-rack-city.aren55555.github.io/Device"
+  ];
+
+  // The hours to store, at most 500 per request.
+  repeated HourRecord records = 2 [(google.api.field_behavior) = REQUIRED];
+
+  // A unique ID for this request, so it can be retried safely (AIP-155).
+  string request_id = 3 [
+    (google.api.field_info).format = UUID4,
+    (google.api.field_behavior) = OPTIONAL
+  ];
+}
+
+// Response message for UsageService.ReportUsage.
+message ReportUsageResponse {
+  // Records stored or already up to date.
+  int32 accepted_count = 1;
+
+  // Hours older than the instance keeps at hourly detail. Clients should
+  // stop sending them.
+  repeated google.protobuf.Timestamp old_hour_times = 2;
+
+  // Hours whose record has a lower count than the stored one, which a
+  // running total can't. Clients should log these.
+  repeated google.protobuf.Timestamp rejected_hour_times = 3;
+}
+
+// A kind of token. Kinds don't overlap, except that reasoning tokens are a
+// subset of output tokens.
+enum TokenType {
+  // Not specified. Invalid in reports.
+  TOKEN_TYPE_UNSPECIFIED = 0;
+
+  // Input tokens that were not read from a cache.
+  INPUT = 1;
+
+  // Output tokens, including reasoning.
+  OUTPUT = 2;
+
+  // Input tokens read from a cache.
+  CACHE_READ = 3;
+
+  // Input tokens written to a cache.
+  CACHE_WRITE = 4;
+
+  // Reasoning (thinking) tokens. Already counted in OUTPUT.
+  REASONING = 5;
+}

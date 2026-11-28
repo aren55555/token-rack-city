@@ -1,0 +1,121 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Copyright (C) 2026 Aren Patel
+
+syntax = "proto3";
+
+package trc.v1;
+
+import "google/api/annotations.proto";
+import "google/api/client.proto";
+import "google/api/field_behavior.proto";
+import "google/api/resource.proto";
+import "google/protobuf/timestamp.proto";
+
+option go_package = "github.com/aren55555/token-rack-city/protocol/gen/go/trc/v1;trcv1";
+option java_multiple_files = true;
+option java_outer_classname = "KeyTransferProto";
+option java_package = "io.github.aren55555.trc.v1";
+
+// KeyTransferService relays an identity to a new machine. The instance only
+// passes ciphertext along.
+//
+// 1. The new machine creates a transfer with a temporary X25519 public key.
+//    It shows the user a code made of the transfer ID and a hash of that
+//    key. This call needs no signature: the new machine has no key yet.
+// 2. The old machine, signed as a member, gets the transfer, checks the
+//    public key against the code's hash, and seals the identity to it.
+// 3. The new machine polls the transfer until it is sealed, then decrypts
+//    it.
+//
+// (-- api-linter: core::0121::resource-must-support-list=disabled
+//     aip.dev/not-precedent: Transfer IDs are secrets, so they can't be
+//     listed. --)
+service KeyTransferService {
+  // Starts a transfer. Needs no signature.
+  rpc CreateKeyTransfer(CreateKeyTransferRequest) returns (KeyTransfer) {
+    option (google.api.http) = {
+      post: "/v1/keyTransfers"
+      body: "key_transfer"
+    };
+    option (google.api.method_signature) = "key_transfer";
+  }
+
+  // Gets a transfer. Needs no signature; the ID is the secret.
+  rpc GetKeyTransfer(GetKeyTransferRequest) returns (KeyTransfer) {
+    option (google.api.http) = {get: "/v1/{name=keyTransfers/*}"};
+    option (google.api.method_signature) = "name";
+  }
+
+  // Seals the identity into a transfer. Signed by a member; the transfer
+  // can be sealed once.
+  rpc SealKeyTransfer(SealKeyTransferRequest) returns (KeyTransfer) {
+    option (google.api.http) = {
+      post: "/v1/{name=keyTransfers/*}:seal"
+      body: "*"
+    };
+  }
+}
+
+// A key transfer to a new machine. Transfers expire after 10 minutes.
+message KeyTransfer {
+  option (google.api.resource) = {
+    type: "token-rack-city.aren55555.github.io/KeyTransfer"
+    pattern: "keyTransfers/{key_transfer}"
+    singular: "keyTransfer"
+    plural: "keyTransfers"
+  };
+
+  // The resource name of the transfer, chosen by the instance. Format:
+  // `keyTransfers/{key_transfer}`.
+  string name = 1 [(google.api.field_behavior) = IDENTIFIER];
+
+  // The receiver's temporary X25519 public key, 32 bytes.
+  bytes receiver_public_key = 2 [
+    (google.api.field_behavior) = REQUIRED,
+    (google.api.field_behavior) = IMMUTABLE
+  ];
+
+  // The sender's temporary X25519 public key. Set when sealed.
+  bytes sender_public_key = 3 [(google.api.field_behavior) = OUTPUT_ONLY];
+
+  // The identity, encrypted to the receiver (see protocol/transfer). Set
+  // when sealed.
+  bytes sealed_identity = 4 [(google.api.field_behavior) = OUTPUT_ONLY];
+
+  // When the transfer expires.
+  google.protobuf.Timestamp expire_time = 5 [(google.api.field_behavior) = OUTPUT_ONLY];
+}
+
+// Request message for KeyTransferService.CreateKeyTransfer.
+//
+// (-- api-linter: core::0133::request-id-field=disabled
+//     aip.dev/not-precedent: The instance chooses random IDs, because they
+//     act as secrets. --)
+message CreateKeyTransferRequest {
+  // The transfer to start.
+  KeyTransfer key_transfer = 1 [(google.api.field_behavior) = REQUIRED];
+}
+
+// Request message for KeyTransferService.GetKeyTransfer.
+message GetKeyTransferRequest {
+  // The name of the transfer. Format: `keyTransfers/{key_transfer}`.
+  string name = 1 [
+    (google.api.field_behavior) = REQUIRED,
+    (google.api.resource_reference).type = "token-rack-city.aren55555.github.io/KeyTransfer"
+  ];
+}
+
+// Request message for KeyTransferService.SealKeyTransfer.
+message SealKeyTransferRequest {
+  // The name of the transfer. Format: `keyTransfers/{key_transfer}`.
+  string name = 1 [
+    (google.api.field_behavior) = REQUIRED,
+    (google.api.resource_reference).type = "token-rack-city.aren55555.github.io/KeyTransfer"
+  ];
+
+  // The sender's temporary X25519 public key.
+  bytes sender_public_key = 2 [(google.api.field_behavior) = REQUIRED];
+
+  // The identity, encrypted to the receiver.
+  bytes sealed_identity = 3 [(google.api.field_behavior) = REQUIRED];
+}

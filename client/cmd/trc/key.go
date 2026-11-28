@@ -5,6 +5,7 @@ package main
 
 import (
 	"cmp"
+	"context"
 	"errors"
 	"flag"
 	"fmt"
@@ -21,16 +22,18 @@ import (
 const keyUsage = `usage: trc key <command>
 
 Commands:
-  show      Show your identity and current key
-  rotate    Replace your key with a new one; your identity stays the same
-  export    Write your identity to a passphrase-protected file
-  import    Use an identity or key from a file, stdin or a password manager
+  show               Show your identity and current key
+  rotate             Replace your key with a new one; your identity stays the same
+  export             Write your identity to a passphrase-protected file
+  import             Use an identity or key from a file, stdin or a password manager
+  receive <board>    On a new machine: receive your identity through a board
+  send <code>        On a machine with your identity: send it to a receiving machine
 `
 
 // now is replaceable in tests.
 var now = time.Now
 
-func cmdKey(args []string, stdin io.Reader, stdout, stderr io.Writer) error {
+func cmdKey(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.Writer) error {
 	if len(args) == 0 {
 		return cmdKeyShow(stdout)
 	}
@@ -38,7 +41,11 @@ func cmdKey(args []string, stdin io.Reader, stdout, stderr io.Writer) error {
 	case "show":
 		return cmdKeyShow(stdout)
 	case "rotate":
-		return cmdKeyRotate(args[1:], stdout, stderr)
+		return cmdKeyRotate(ctx, args[1:], stdout, stderr)
+	case "send":
+		return cmdKeySend(ctx, args[1:], stdout, stderr)
+	case "receive":
+		return cmdKeyReceive(ctx, args[1:], stdin, stdout, stderr)
 	case "export":
 		return cmdKeyExport(args[1:], stdout, stderr)
 	case "import":
@@ -138,7 +145,7 @@ func rotationWarning(id *keystore.Identity, t time.Time) string {
 	return fmt.Sprintf("Your key is %s old. Consider rotating it: trc key rotate", humanAge(id.KeyAge(t)))
 }
 
-func cmdKeyRotate(args []string, stdout, stderr io.Writer) error {
+func cmdKeyRotate(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 	fs := flag.NewFlagSet("trc key rotate", flag.ContinueOnError)
 	fs.SetOutput(stderr)
 	if err := fs.Parse(args); err != nil {
@@ -157,9 +164,11 @@ func cmdKeyRotate(args []string, stdout, stderr io.Writer) error {
 	}
 	fmt.Fprintf(stdout, "Rotated your key. Your identity is unchanged.\n\n")
 	printIdentity(stdout, next, path)
+	announceRotation(ctx, next, stdout, stderr)
 	fmt.Fprintln(stdout, `
-Your old key no longer works. Your other machines and backups still have it:
-export this identity again and import it there with "trc key import".`)
+Your old key stops working on each board once it sees the rotation. Your other
+machines and backups still have the old key: move the new one there with
+"trc key send", or export it again and import it there.`)
 	return nil
 }
 

@@ -1,0 +1,25 @@
+{{define "head"}}<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>{{.Instance}} · token-rack-city</title>
+<style>
+  :root { color-scheme: light dark; font-family: system-ui, sans-serif; }
+  body { max-width: 40rem; margin: 3rem auto; padding: 0 1rem; line-height: 1.5; }
+  code, pre { font-family: ui-monospace, monospace; }
+  pre { padding: 1rem; border: 1px solid #8884; border-radius: .5rem; overflow-x: auto; }
+  footer { margin-top: 3rem; font-size: .8rem; opacity: .7; }
+</style>
+</head>
+<body>
+{{end}}
+{{define "foot"}}
+<footer>
+  <p>{{.Attribution}}</p>
+  <p>{{.Version}}</p>
+</footer>
+</body>
+</html>
+{{end}}

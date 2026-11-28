@@ -176,3 +176,7 @@ func Save(path string, id *Identity) error {
 	}
 	return os.Rename(tmp.Name(), path)
 }
+
+// Encode returns the identity file's contents, for sealing into a key
+// transfer. It holds the private key.
+func (id *Identity) Encode() ([]byte, error) { return id.marshal() }

@@ -11,6 +11,9 @@ lint:
     # returns Instance), not a GetInstanceResponse wrapper.
     - RPC_RESPONSE_STANDARD_NAME
     - RPC_REQUEST_RESPONSE_UNIQUE
+    # AIP-126: enum values other than the zero value aren't prefixed with
+    # the enum name.
+    - ENUM_VALUE_PREFIX
 breaking:
   use:
     - FILE

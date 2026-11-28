@@ -8,20 +8,38 @@ package trc.v1;
 import "google/api/annotations.proto";
 import "google/api/client.proto";
 import "google/api/field_behavior.proto";
+import "google/api/field_info.proto";
 import "google/api/resource.proto";
+import "trc/v1/member.proto";
 
 option go_package = "github.com/aren55555/token-rack-city/protocol/gen/go/trc/v1;trcv1";
 option java_multiple_files = true;
 option java_outer_classname = "InstanceProto";
 option java_package = "io.github.aren55555.trc.v1";
 
-// InstanceService describes the leaderboard instance a peer is talking to.
+// InstanceService describes the leaderboard instance a peer is talking to,
+// and lets new members join it.
 service InstanceService {
   // Gets the instance's public description, including where its web UI
-  // lives. Clients cache this and refresh it on each push.
+  // lives. Clients cache this and refresh it on each push. Needs no
+  // signature.
   rpc GetInstance(GetInstanceRequest) returns (Instance) {
     option (google.api.http) = {get: "/v1/{name=instance}"};
     option (google.api.method_signature) = "name";
+  }
+
+  // Joins the instance with an invite code, creating a member for the
+  // identity whose key chain is in the request. The call must be signed by
+  // the chain's current key. Using the code and creating the member happen
+  // in one transaction.
+  //
+  // An identity that is already a member gets its existing member back and
+  // needs no invite code. That is how a second device finds its instances.
+  rpc JoinInstance(JoinInstanceRequest) returns (JoinInstanceResponse) {
+    option (google.api.http) = {
+      post: "/v1/{name=instance}:join"
+      body: "*"
+    };
   }
 }
 
@@ -34,6 +52,18 @@ message Instance {
     plural: "instances"
   };
 
+  // What happens to a member's usage when they leave or are removed.
+  enum LeavePolicy {
+    // Not specified; treated as `DELETE_DATA`.
+    LEAVE_POLICY_UNSPECIFIED = 0;
+
+    // The member's usage is deleted.
+    DELETE_DATA = 1;
+
+    // The member's usage is kept and shown as inactive.
+    KEEP_INACTIVE = 2;
+  }
+
   // The resource name of the instance. Always `instance`.
   string name = 1 [(google.api.field_behavior) = IDENTIFIER];
 
@@ -45,6 +75,15 @@ message Instance {
 
   // Number of current members.
   int32 member_count = 4 [(google.api.field_behavior) = OUTPUT_ONLY];
+
+  // The owner's member resource name, if the owner has joined.
+  string owner = 5 [
+    (google.api.field_behavior) = OUTPUT_ONLY,
+    (google.api.resource_reference).type = "token-rack-city.aren55555.github.io/Member"
+  ];
+
+  // What happens to a member's usage when they leave or are removed.
+  LeavePolicy leave_policy = 6 [(google.api.field_behavior) = OUTPUT_ONLY];
 }
 
 // Request message for InstanceService.GetInstance.
@@ -54,4 +93,36 @@ message GetInstanceRequest {
     (google.api.field_behavior) = REQUIRED,
     (google.api.resource_reference).type = "token-rack-city.aren55555.github.io/Instance"
   ];
+}
+
+// Request message for InstanceService.JoinInstance.
+message JoinInstanceRequest {
+  // The name of the instance to join. Format: `instance`.
+  string name = 1 [
+    (google.api.field_behavior) = REQUIRED,
+    (google.api.resource_reference).type = "token-rack-city.aren55555.github.io/Instance"
+  ];
+
+  // The invite code from the invite URL. Not needed if the identity is
+  // already a member.
+  string invite_code = 2 [(google.api.field_behavior) = OPTIONAL];
+
+  // The joining identity's key chain. The call is signed by its current key.
+  KeyChain key_chain = 3 [(google.api.field_behavior) = REQUIRED];
+
+  // The name to show for the new member on this instance. Ignored if the
+  // identity is already a member.
+  string display_name = 4 [(google.api.field_behavior) = OPTIONAL];
+
+  // A unique ID for this request, so it can be retried safely (AIP-155).
+  string request_id = 5 [
+    (google.api.field_info).format = UUID4,
+    (google.api.field_behavior) = OPTIONAL
+  ];
+}
+
+// Response message for InstanceService.JoinInstance.
+message JoinInstanceResponse {
+  // The new or existing member.
+  Member member = 1;
 }

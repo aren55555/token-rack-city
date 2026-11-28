@@ -22,18 +22,29 @@ import (
 const _ = grpc.SupportPackageIsVersion9
 
 const (
-	InstanceService_GetInstance_FullMethodName = "/trc.v1.InstanceService/GetInstance"
+	InstanceService_GetInstance_FullMethodName  = "/trc.v1.InstanceService/GetInstance"
+	InstanceService_JoinInstance_FullMethodName = "/trc.v1.InstanceService/JoinInstance"
 )
 
 // InstanceServiceClient is the client API for InstanceService service.
 //
 // For semantics around ctx use and closing/ending streaming RPCs, please refer to https://pkg.go.dev/google.golang.org/grpc/?tab=doc#ClientConn.NewStream.
 //
-// InstanceService describes the leaderboard instance a peer is talking to.
+// InstanceService describes the leaderboard instance a peer is talking to,
+// and lets new members join it.
 type InstanceServiceClient interface {
 	// Gets the instance's public description, including where its web UI
-	// lives. Clients cache this and refresh it on each push.
+	// lives. Clients cache this and refresh it on each push. Needs no
+	// signature.
 	GetInstance(ctx context.Context, in *GetInstanceRequest, opts ...grpc.CallOption) (*Instance, error)
+	// Joins the instance with an invite code, creating a member for the
+	// identity whose key chain is in the request. The call must be signed by
+	// the chain's current key. Using the code and creating the member happen
+	// in one transaction.
+	//
+	// An identity that is already a member gets its existing member back and
+	// needs no invite code. That is how a second device finds its instances.
+	JoinInstance(ctx context.Context, in *JoinInstanceRequest, opts ...grpc.CallOption) (*JoinInstanceResponse, error)
 }
 
 type instanceServiceClient struct {
@@ -54,15 +65,35 @@ func (c *instanceServiceClient) GetInstance(ctx context.Context, in *GetInstance
 	return out, nil
 }
 
+func (c *instanceServiceClient) JoinInstance(ctx context.Context, in *JoinInstanceRequest, opts ...grpc.CallOption) (*JoinInstanceResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(JoinInstanceResponse)
+	err := c.cc.Invoke(ctx, InstanceService_JoinInstance_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 // InstanceServiceServer is the server API for InstanceService service.
 // All implementations must embed UnimplementedInstanceServiceServer
 // for forward compatibility.
 //
-// InstanceService describes the leaderboard instance a peer is talking to.
+// InstanceService describes the leaderboard instance a peer is talking to,
+// and lets new members join it.
 type InstanceServiceServer interface {
 	// Gets the instance's public description, including where its web UI
-	// lives. Clients cache this and refresh it on each push.
+	// lives. Clients cache this and refresh it on each push. Needs no
+	// signature.
 	GetInstance(context.Context, *GetInstanceRequest) (*Instance, error)
+	// Joins the instance with an invite code, creating a member for the
+	// identity whose key chain is in the request. The call must be signed by
+	// the chain's current key. Using the code and creating the member happen
+	// in one transaction.
+	//
+	// An identity that is already a member gets its existing member back and
+	// needs no invite code. That is how a second device finds its instances.
+	JoinInstance(context.Context, *JoinInstanceRequest) (*JoinInstanceResponse, error)
 	mustEmbedUnimplementedInstanceServiceServer()
 }
 
@@ -75,6 +106,9 @@ type UnimplementedInstanceServiceServer struct{}
 
 func (UnimplementedInstanceServiceServer) GetInstance(context.Context, *GetInstanceRequest) (*Instance, error) {
 	return nil, status.Error(codes.Unimplemented, "method GetInstance not implemented")
+}
+func (UnimplementedInstanceServiceServer) JoinInstance(context.Context, *JoinInstanceRequest) (*JoinInstanceResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method JoinInstance not implemented")
 }
 func (UnimplementedInstanceServiceServer) mustEmbedUnimplementedInstanceServiceServer() {}
 func (UnimplementedInstanceServiceServer) testEmbeddedByValue()                         {}
@@ -115,6 +149,24 @@ func _InstanceService_GetInstance_Handler(srv interface{}, ctx context.Context, 
 	return interceptor(ctx, in, info, handler)
 }
 
+func _InstanceService_JoinInstance_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(JoinInstanceRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(InstanceServiceServer).JoinInstance(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: InstanceService_JoinInstance_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(InstanceServiceServer).JoinInstance(ctx, req.(*JoinInstanceRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
 // InstanceService_ServiceDesc is the grpc.ServiceDesc for InstanceService service.
 // It's only intended for direct use with grpc.RegisterService,
 // and not to be introspected or modified (even as a copy)
@@ -125,6 +177,10 @@ var InstanceService_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "GetInstance",
 			Handler:    _InstanceService_GetInstance_Handler,
+		},
+		{
+			MethodName: "JoinInstance",
+			Handler:    _InstanceService_JoinInstance_Handler,
 		},
 	},
 	Streams:  []grpc.StreamDesc{},

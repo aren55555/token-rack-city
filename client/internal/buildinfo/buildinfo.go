@@ -32,3 +32,8 @@ func version() string {
 	}
 	return "dev"
 }
+
+// UserAgent identifies trc to boards: only its version and OS.
+func UserAgent() string {
+	return fmt.Sprintf("trc/%s (%s/%s)", version(), runtime.GOOS, runtime.GOARCH)
+}

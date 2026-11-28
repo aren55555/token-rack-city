@@ -1,0 +1,155 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Copyright (C) 2026 Aren Patel
+
+syntax = "proto3";
+
+package trc.v1;
+
+import "google/api/annotations.proto";
+import "google/api/client.proto";
+import "google/api/field_behavior.proto";
+import "google/api/resource.proto";
+import "google/protobuf/empty.proto";
+import "google/protobuf/timestamp.proto";
+
+option go_package = "github.com/aren55555/token-rack-city/protocol/gen/go/trc/v1;trcv1";
+option java_multiple_files = true;
+option java_outer_classname = "MemberProto";
+option java_package = "io.github.aren55555.trc.v1";
+
+// MemberService manages the members of an instance. Every call is signed by
+// a member's current key.
+service MemberService {
+  // Gets a member.
+  rpc GetMember(GetMemberRequest) returns (Member) {
+    option (google.api.http) = {get: "/v1/{name=members/*}"};
+    option (google.api.method_signature) = "name";
+  }
+
+  // Lists the instance's members. Members can see each other.
+  rpc ListMembers(ListMembersRequest) returns (ListMembersResponse) {
+    option (google.api.http) = {get: "/v1/members"};
+  }
+
+  // Removes a member. A member can remove themselves (leaving); the owner
+  // can remove anyone but themselves. The instance's leave policy decides
+  // whether the member's usage is deleted.
+  rpc DeleteMember(DeleteMemberRequest) returns (google.protobuf.Empty) {
+    option (google.api.http) = {delete: "/v1/{name=members/*}"};
+    option (google.api.method_signature) = "name";
+  }
+
+  // Replaces the member's key chain with a longer one that continues it.
+  // The call is signed by the new chain's current key. Afterwards, keys
+  // that were rotated away are refused.
+  rpc RotateMemberKey(RotateMemberKeyRequest) returns (Member) {
+    option (google.api.http) = {
+      post: "/v1/{name=members/*}:rotateKey"
+      body: "*"
+    };
+  }
+}
+
+// A member of the instance: one identity, with a display name chosen for
+// this instance.
+message Member {
+  option (google.api.resource) = {
+    type: "token-rack-city.aren55555.github.io/Member"
+    pattern: "members/{member}"
+    singular: "member"
+    plural: "members"
+  };
+
+  // The resource name of the member. The member ID is the identity ID, the
+  // fingerprint of the identity's first key, so it is the same on every
+  // instance. Format: `members/{member}`.
+  string name = 1 [(google.api.field_behavior) = IDENTIFIER];
+
+  // The member's name on this instance.
+  string display_name = 2 [(google.api.field_behavior) = OUTPUT_ONLY];
+
+  // The member's key chain, as the instance last saw it.
+  KeyChain key_chain = 3 [(google.api.field_behavior) = OUTPUT_ONLY];
+
+  // Whether the member owns the instance.
+  bool owner = 4 [(google.api.field_behavior) = OUTPUT_ONLY];
+
+  // When the member joined.
+  google.protobuf.Timestamp create_time = 5 [(google.api.field_behavior) = OUTPUT_ONLY];
+
+  // When any of the member's devices last reported usage. Unset if none has.
+  google.protobuf.Timestamp last_report_time = 6 [(google.api.field_behavior) = OUTPUT_ONLY];
+}
+
+// An identity's Ed25519 keys, oldest first. The identity ID is the
+// fingerprint of the first key. See protocol/identity for the signature
+// rules.
+message KeyChain {
+  // One key in the chain.
+  message Link {
+    // The Ed25519 public key, 32 bytes.
+    bytes public_key = 1 [(google.api.field_behavior) = REQUIRED];
+
+    // When the key joined the chain, in whole seconds.
+    google.protobuf.Timestamp create_time = 2 [(google.api.field_behavior) = REQUIRED];
+
+    // The previous key's signature over this link. Empty on the first link.
+    bytes prev_signature = 3 [(google.api.field_behavior) = OPTIONAL];
+
+    // This key's own signature over this link.
+    bytes signature = 4 [(google.api.field_behavior) = REQUIRED];
+  }
+
+  // The keys, oldest first. The last one is current.
+  repeated Link links = 1 [(google.api.field_behavior) = REQUIRED];
+}
+
+// Request message for MemberService.GetMember.
+message GetMemberRequest {
+  // The name of the member. Format: `members/{member}`.
+  string name = 1 [
+    (google.api.field_behavior) = REQUIRED,
+    (google.api.resource_reference).type = "token-rack-city.aren55555.github.io/Member"
+  ];
+}
+
+// Request message for MemberService.ListMembers.
+message ListMembersRequest {
+  // The maximum number of members to return. The server may return fewer.
+  // If unspecified, at most 100 are returned; the maximum is 1000.
+  int32 page_size = 1 [(google.api.field_behavior) = OPTIONAL];
+
+  // A page token from a previous `ListMembers` call.
+  string page_token = 2 [(google.api.field_behavior) = OPTIONAL];
+}
+
+// Response message for MemberService.ListMembers.
+message ListMembersResponse {
+  // The members, ordered by resource name.
+  repeated Member members = 1;
+
+  // A token for the next page, or empty if there are no more.
+  string next_page_token = 2;
+}
+
+// Request message for MemberService.DeleteMember.
+message DeleteMemberRequest {
+  // The name of the member to remove. Format: `members/{member}`.
+  string name = 1 [
+    (google.api.field_behavior) = REQUIRED,
+    (google.api.resource_reference).type = "token-rack-city.aren55555.github.io/Member"
+  ];
+}
+
+// Request message for MemberService.RotateMemberKey.
+message RotateMemberKeyRequest {
+  // The name of the member. Format: `members/{member}`.
+  string name = 1 [
+    (google.api.field_behavior) = REQUIRED,
+    (google.api.resource_reference).type = "token-rack-city.aren55555.github.io/Member"
+  ];
+
+  // The member's new key chain. It must start with the chain the instance
+  // holds.
+  KeyChain key_chain = 2 [(google.api.field_behavior) = REQUIRED];
+}

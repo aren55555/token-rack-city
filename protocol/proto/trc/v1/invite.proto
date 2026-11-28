@@ -1,0 +1,137 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Copyright (C) 2026 Aren Patel
+
+syntax = "proto3";
+
+package trc.v1;
+
+import "google/api/annotations.proto";
+import "google/api/client.proto";
+import "google/api/field_behavior.proto";
+import "google/api/resource.proto";
+import "google/protobuf/duration.proto";
+import "google/protobuf/empty.proto";
+import "google/protobuf/timestamp.proto";
+
+option go_package = "github.com/aren55555/token-rack-city/protocol/gen/go/trc/v1;trcv1";
+option java_multiple_files = true;
+option java_outer_classname = "InviteProto";
+option java_package = "io.github.aren55555.trc.v1";
+
+// InviteService manages invites. Only the owner can call it.
+service InviteService {
+  // Creates an invite. The response is the only time the code is returned;
+  // the instance stores only its hash.
+  rpc CreateInvite(CreateInviteRequest) returns (Invite) {
+    option (google.api.http) = {
+      post: "/v1/invites"
+      body: "invite"
+    };
+    option (google.api.method_signature) = "invite";
+  }
+
+  // Gets an invite.
+  rpc GetInvite(GetInviteRequest) returns (Invite) {
+    option (google.api.http) = {get: "/v1/{name=invites/*}"};
+    option (google.api.method_signature) = "name";
+  }
+
+  // Lists outstanding invites: not expired and not used up.
+  rpc ListInvites(ListInvitesRequest) returns (ListInvitesResponse) {
+    option (google.api.http) = {get: "/v1/invites"};
+  }
+
+  // Revokes an invite.
+  rpc DeleteInvite(DeleteInviteRequest) returns (google.protobuf.Empty) {
+    option (google.api.http) = {delete: "/v1/{name=invites/*}"};
+    option (google.api.method_signature) = "name";
+  }
+}
+
+// An invitation to join the instance.
+message Invite {
+  option (google.api.resource) = {
+    type: "token-rack-city.aren55555.github.io/Invite"
+    pattern: "invites/{invite}"
+    singular: "invite"
+    plural: "invites"
+  };
+
+  // The resource name of the invite. Format: `invites/{invite}`.
+  string name = 1 [(google.api.field_behavior) = IDENTIFIER];
+
+  // The secret code. Only set in the response to `CreateInvite`.
+  string code = 2 [(google.api.field_behavior) = OUTPUT_ONLY];
+
+  // The URL to send to the invitee. Only set in the response to
+  // `CreateInvite`.
+  string uri = 3 [(google.api.field_behavior) = OUTPUT_ONLY];
+
+  // How many identities can join with this invite. Defaults to 1.
+  int32 max_uses = 4 [(google.api.field_behavior) = OPTIONAL];
+
+  // How many identities have joined with it.
+  int32 use_count = 5 [(google.api.field_behavior) = OUTPUT_ONLY];
+
+  // When the invite stops working. Defaults to 7 days after creation.
+  oneof expiration {
+    // When the invite expires.
+    google.protobuf.Timestamp expire_time = 6;
+
+    // How long the invite lasts. Input only.
+    google.protobuf.Duration ttl = 7 [(google.api.field_behavior) = INPUT_ONLY];
+  }
+
+  // When the invite was created.
+  google.protobuf.Timestamp create_time = 8 [(google.api.field_behavior) = OUTPUT_ONLY];
+
+  // Whether joining with this invite makes the member the owner. Only the
+  // invite printed by `trc-server init` does.
+  bool owner = 9 [(google.api.field_behavior) = OUTPUT_ONLY];
+}
+
+// Request message for InviteService.CreateInvite.
+//
+// (-- api-linter: core::0133::request-id-field=disabled
+//     aip.dev/not-precedent: The instance chooses random IDs, because they
+//     act as secrets. --)
+message CreateInviteRequest {
+  // The invite to create.
+  Invite invite = 1 [(google.api.field_behavior) = REQUIRED];
+}
+
+// Request message for InviteService.GetInvite.
+message GetInviteRequest {
+  // The name of the invite. Format: `invites/{invite}`.
+  string name = 1 [
+    (google.api.field_behavior) = REQUIRED,
+    (google.api.resource_reference).type = "token-rack-city.aren55555.github.io/Invite"
+  ];
+}
+
+// Request message for InviteService.ListInvites.
+message ListInvitesRequest {
+  // The maximum number of invites to return. The server may return fewer.
+  int32 page_size = 1 [(google.api.field_behavior) = OPTIONAL];
+
+  // A page token from a previous `ListInvites` call.
+  string page_token = 2 [(google.api.field_behavior) = OPTIONAL];
+}
+
+// Response message for InviteService.ListInvites.
+message ListInvitesResponse {
+  // The invites, newest first.
+  repeated Invite invites = 1;
+
+  // A token for the next page, or empty if there are no more.
+  string next_page_token = 2;
+}
+
+// Request message for InviteService.DeleteInvite.
+message DeleteInviteRequest {
+  // The name of the invite to revoke. Format: `invites/{invite}`.
+  string name = 1 [
+    (google.api.field_behavior) = REQUIRED,
+    (google.api.resource_reference).type = "token-rack-city.aren55555.github.io/Invite"
+  ];
+}

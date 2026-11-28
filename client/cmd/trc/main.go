@@ -23,7 +23,6 @@ import (
 	"github.com/aren55555/token-rack-city/client/internal/buildinfo"
 	"github.com/aren55555/token-rack-city/client/internal/index"
 	"github.com/aren55555/token-rack-city/client/internal/keystore"
-	"github.com/aren55555/token-rack-city/client/internal/paths"
 	"github.com/aren55555/token-rack-city/client/internal/scrub"
 	"github.com/aren55555/token-rack-city/client/internal/source"
 	"github.com/aren55555/token-rack-city/client/internal/source/claudecode"
@@ -38,8 +37,13 @@ Usage:
 
 Commands:
   init           Set up this machine: create or import your identity
-  status         Scan local tool logs and show collected usage
-  key            Show, rotate, export or import your identity key
+  join <url>     Join a leaderboard with an invite URL
+  push           Send new usage to your leaderboards
+  status         Show collected usage and your leaderboards
+  members        List a leaderboard's members
+  leave          Leave a leaderboard
+  key            Show, rotate, export, import, send or receive your identity key
+  admin          Owner commands: invites and removing members
   version        Show version information
   debug scrub    Reduce a log file to the fields trc reads, for test fixtures
 
@@ -66,7 +70,17 @@ func run(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.
 	case "init":
 		return cmdInit(args[1:], stdin, stdout, stderr)
 	case "key":
-		return cmdKey(args[1:], stdin, stdout, stderr)
+		return cmdKey(ctx, args[1:], stdin, stdout, stderr)
+	case "join":
+		return cmdJoin(ctx, args[1:], stdin, stdout, stderr)
+	case "push":
+		return cmdPush(ctx, args[1:], stdout, stderr)
+	case "leave":
+		return cmdLeave(ctx, args[1:], stdout, stderr)
+	case "members":
+		return cmdMembers(ctx, args[1:], stdout, stderr)
+	case "admin":
+		return cmdAdmin(ctx, args[1:], stdout, stderr)
 	case "status":
 		return cmdStatus(ctx, args[1:], stdout, stderr)
 	case "version", "-version", "--version", "-v":
@@ -94,21 +108,10 @@ func cmdStatus(ctx context.Context, args []string, stdout, stderr io.Writer) err
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
-	path, err := paths.UsageState()
-	if err != nil {
-		return err
-	}
-	st, err := index.Load(path)
-	if err != nil {
-		return err
-	}
 	start := time.Now()
-	stats := index.Scan(ctx, st, adapters()...)
-	if err := ctx.Err(); err != nil {
-		return err // don't save a partial scan
-	}
-	if err := st.Save(path, time.Now()); err != nil {
-		return fmt.Errorf("saving state: %w", err)
+	st, stats, err := collect(ctx)
+	if err != nil {
+		return err
 	}
 	for _, e := range stats.Errors {
 		fmt.Fprintln(stderr, "warning:", e)
@@ -120,6 +123,10 @@ func cmdStatus(ctx context.Context, args []string, stdout, stderr io.Writer) err
 	if err := printIdentityLine(stdout); err != nil {
 		return err
 	}
+	if err := printBoards(stdout); err != nil {
+		return err
+	}
+	fmt.Fprintln(stdout)
 	printStatus(stdout, st.Totals(), stats, time.Since(start), time.Now())
 	return nil
 }

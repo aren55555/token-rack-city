@@ -95,13 +95,14 @@ docs/
     `op read "op://Private/trc/private key" | trc key import`. A bare key
     starts a chain at import time; importing it on another machine gives the
     same identity.
-  - **Transfer through a leaderboard you've joined:** `trc key receive` on the
-    new machine creates a temporary X25519 key pair and shows a code that
-    includes a hash of its public half. `trc key send <code>` on the old
-    machine checks the receiver's key against that hash and encrypts the
-    identity key to it (X25519 + AES-GCM). The server only passes along
-    ciphertext and can't impersonate the receiver. This needs the relay, so
-    it ships with the server (M3).
+  - **Transfer through a leaderboard you've joined:**
+    `trc key receive <board-url>` on the new machine creates a temporary
+    X25519 key pair and shows a code that includes a hash of its public half.
+    `trc key send <code>` on the old machine checks the receiver's key
+    against that hash and encrypts the identity, chain included, to it
+    (X25519 + HKDF + AES-GCM). The server only passes along ciphertext and
+    can't impersonate the receiver. The new machine then reconnects to the
+    board as the same member. Details in [section 5](#5-protocol).
   - **Export and import:** `trc key export` writes a PEM block,
     `TRC ENCRYPTED IDENTITY`, that holds the private key *and* the chain, so
     the identity survives earlier rotations. PBKDF2-HMAC-SHA256 with 600,000
@@ -215,10 +216,10 @@ token_type ∈ {input, output, cache_read, cache_write, reasoning}
     must warn against this.
   - **Moving to a new computer** by copying `~/.claude/projects` over, a
     common migration pattern. The new device's daemon would count the copied
-    history a second time. Mitigation: when a new device joins an identity
-    that already has pushed usage, `trc` **doesn't count existing files** by
-    default. It only counts new activity unless the user passes
-    `--backfill`.
+    history a second time. Mitigation: when a device joins a board where its
+    identity already has usage (the member has a last report time), `trc`
+    **only reports hours from the moment it joined**, recorded as `since` in
+    its config. `--backfill` reports everything.
   - If Claude Code adds cloud sync later, this decision needs revisiting.
 - **Push timing:** after a change, wait for about 60 seconds of quiet (at most
   5 minutes during constant activity), then push.
@@ -226,30 +227,86 @@ token_type ∈ {input, output, cache_read, cache_write, reasoning}
   reachable again.
 - **Every leaderboard you join gets all of your usage.** Nothing is published
   until you explicitly join one.
-- **Self-reporting:** only trc's version and OS, in a request header.
+- **Pushing** (`trc push`; the daemon will do this automatically):
+  `trc` turns its running totals into one record per hour, and sends only
+  the hours whose counts changed since the board last accepted them (a hash
+  per hour in `<trc home>/state/push/<board>.json`), signed at send time,
+  500 per call. Progress is saved after each call. Every push also makes one
+  signed `GetMember` call, so a removed membership or a rotated-away key
+  shows up even when there's nothing new. If the local key chain is longer
+  than the board has seen, `trc` sends the rotation first.
+- **Device ID:** random, in `<trc home>/state/device-id`, so it isn't
+  copied along with the identity.
+- **Self-reporting:** only trc's version and OS, in the gRPC user agent.
 
 ## 5. Protocol
 
 - **gRPC + protobuf**, designed according to
-  [Google's API Improvement Proposals](https://google.aip.dev) (AIPs).
-  - Resources such as `members/{member}` and `invites/{invite}`.
-  - Standard methods plus custom methods such as `members/{member}:rotateKey`.
+  [Google's API Improvement Proposals](https://google.aip.dev) (AIPs), in
+  `protocol/proto/trc/v1`. `buf lint` and Google's `api-linter` both pass;
+  the few rules turned off say why in the file.
   - The major version is in the package name (`trc.v1`, AIP-185).
-  - AIP-155 request IDs make pushes and joins safe to retry.
-- **Authentication:** each call carries a signature in gRPC metadata. Ed25519
-  signs the method name, a timestamp, a nonce and a hash of the serialized
-  request. A server-side interceptor verifies it. Rate limits are per key ID.
-- **Signed records:** besides signing each call, the device key signs each
-  push batch of usage records. The server stores that signature with the
-  data, so anyone holding the data can check where it came from, without
-  trusting the server that stored it. This makes later mirroring between
-  instances, checkable exports and a peer-to-peer mode possible. Each
-  device's streams are running totals that only grow, so copies merge by
-  taking the larger value per stream (a grow-only counter, or CRDT), whoever
-  relays them and in whatever order. The cost is one 64-byte Ed25519
-  signature per batch.
-- **`GetInstance`** returns the instance's display name, owner, member count
-  and `web_uri`. `trc` caches this and refreshes it on each push.
+  - AIP-155 request IDs on joins and pushes. Both are idempotent anyway:
+    joining twice returns the same member, and records only grow.
+- **Services:**
+
+  | Service | Methods | Who can call |
+  |---|---|---|
+  | `InstanceService` | `GetInstance` | anyone (no signature) |
+  | | `JoinInstance` (`instance:join`) | the holder of the request's key chain |
+  | `MemberService` | `GetMember`, `ListMembers` | members |
+  | | `DeleteMember` | the member (leaving) or the owner |
+  | | `RotateMemberKey` (`members/*:rotateKey`) | the holder of the new chain's key |
+  | `InviteService` | `CreateInvite`, `GetInvite`, `ListInvites`, `DeleteInvite` | the owner |
+  | `UsageService` | `GetDevice`, `ListDevices` | members |
+  | | `ReportUsage` (`members/*/devices/*:reportUsage`) | the member, for their own devices |
+  | `KeyTransferService` | `CreateKeyTransfer`, `GetKeyTransfer` | anyone (the ID is the secret) |
+  | | `SealKeyTransfer` (`keyTransfers/*:seal`) | members |
+
+- **Resources:** `instance`, `members/{member}` (the member ID is the
+  identity ID, so it's the same on every instance),
+  `members/{member}/devices/{device}`, `invites/{invite}` and
+  `keyTransfers/{key_transfer}`.
+- **Finding the API:** an invite URL names the web UI. The web server serves
+  `/.well-known/token-rack-city`, a JSON document with the gRPC `host:port`
+  and whether it uses TLS (`protocol/discovery`).
+- **Authentication** (`protocol/callsig`): each call carries the key ID, a
+  timestamp, a random 16-byte nonce and an Ed25519 signature in gRPC
+  metadata. The signature covers a context string, the method, the
+  timestamp, the nonce and the SHA-256 of the request bytes.
+  - The client encodes requests deterministically and hashes that encoding.
+    The server hashes the bytes it *received*, in its codec, before decoding
+    them. So the check never depends on two programs encoding a message the
+    same way, which protobuf doesn't promise across versions.
+  - Timestamps must be within 5 minutes of the server's clock, and nonces
+    are remembered for 10 minutes, so calls can't be replayed.
+  - The server refuses keys that were rotated away, with a message saying
+    to import the current key, and members who left.
+  - **Rate limits:** a token bucket per key (2 calls/s, bursts of 60, enough
+    for a first push of a year of hours), and per IP address for unsigned
+    calls and joins (1/s, bursts of 20). Anyone can make a new key, so the
+    address limit is what slows invite-code guessing.
+- **Signed records** (`protocol/record`): usage travels as **hour records**,
+  a device's running totals for one UTC hour, each signed by the member's
+  key. The signature covers a canonical encoding (context, member, device,
+  hour, then the counts sorted by tool, model and token type), not protobuf
+  bytes, so anyone holding a record and the member's key chain can check it
+  however it was stored or relayed. Records only grow: a record replaces the
+  stored one for the same device and hour only if no count went down, so
+  copies merge by keeping the larger record, in any order (a grow-only
+  counter, or CRDT). The cost is one 64-byte signature per hour per device.
+  The server re-checks every signature and stores it with the record.
+- **`GetInstance`** returns the display name, web URL, owner, member count
+  and leave policy, without a signature, so `trc join` can show what you're
+  joining.
+- **Key transfer** (`protocol/transfer`): the receiving machine creates a
+  transfer with a temporary X25519 public key and shows a code: the
+  transfer ID and the first 64 bits of a hash of that key, like
+  `mfrgg2lomfrgg-nbswy3dpnbswy`. The sending machine checks the receiver's
+  key against the hash, so the instance can't substitute its own, then
+  seals the identity to it (X25519, HKDF-SHA256, AES-256-GCM, bound to the
+  transfer's name). Transfers live in the server's memory for 10 minutes
+  and can be sealed once.
 - **Read API:** TBD (deferred). It will follow AIP-158 pagination and AIP-160
   filtering. Reads are for members only.
 
@@ -266,31 +323,46 @@ trusted authority.
 
 - **The instance is the group.** Members can see each other; there are no
   public boards or friend lists.
-- **Setup:** `trc-server init` prints a one-time owner invite.
-- **A single owner.** There's no admin-promotion command.
-- **Display names** are chosen per instance when joining.
-- **Leaving or removal:** the owner sets the policy. Deleting the member's
-  data is the default; the alternative is keeping it frozen as inactive.
+- **Setup:** `trc-server init --name … --url … --disk-budget …` creates the
+  data directory and prints a single-use owner invite.
+  `trc-server owner-invite` prints a new one if it was lost before the owner
+  joined.
+- **A single owner.** There's no admin-promotion command, and the owner
+  can't leave or be removed.
+- **Display names** are chosen per instance when joining: 1 to 40
+  characters.
+- **More devices:** an identity that is already a member joins again with
+  just the board's URL, no invite. That's how a second machine finds its
+  boards. If its key chain is newer than the instance's, joining applies the
+  rotation.
+- **Leaving or removal:** `--on-leave` at `init` sets the policy. Deleting
+  the member's usage is the default (`delete`); with `keep`, the usage stays
+  and the member is marked inactive. An inactive member can rejoin with a
+  new invite and keeps their history.
 
 ### Invite flow
 
 1. The owner clicks **Invite** in the web UI, or runs `trc admin invite`. Each
    invite is a URL such as `https://board.example.com/join/7F3K-Q9XM-2HDP`.
-   - Defaults: **single-use**, expires after **7 days**. `--uses` and
-     `--expires` change this.
+   - Codes are 12 Crockford base32 characters (60 bits). Lowercase, `O`/`0`
+     and `I`/`L`/`1` mix-ups are accepted.
+   - Defaults: **single-use**, expires after **7 days** (at most 90 days and
+     1,000 uses). `--uses` and `--expires` change this.
    - The server stores only a hash of each code.
    - `trc admin invite list` and `revoke` manage outstanding invites.
 2. The invitee opens the URL. The page shows who invited them, the privacy
    promise, and **one install-and-join command for their OS** (brew, winget or
-   apt). The page then waits.
+   apt). The page then waits. (Today's page is plain and shows only the
+   `trc join` command; the rest comes with the web UI and packaging.)
 3. `trc join <url>`:
    1. creates a key if none exists,
    2. shows the instance's name and asks for a display name,
    3. sends `JoinInstance` signed with the new key (proving the invitee holds
       it; the code is used up in a single transaction),
-   4. installs the background service,
-   5. opens the browser with a short-lived, single-use enrollment link signed
-      with the key.
+   4. pushes the device's usage,
+   5. installs the background service (M4),
+   6. opens the browser with a short-lived, single-use enrollment link signed
+      with the key (M5).
 4. The browser registers a **passkey** for that member.
 
 Later sign-ins on the same browser use the passkey alone. A new browser or
@@ -299,18 +371,34 @@ v1**; macOS would require a signed, notarized .app bundle.
 
 ### Storage
 
-- **Engine:** bbolt, with **one file per time period**: daily files of hourly
-  data and monthly files of daily totals.
-- **Downsampling:** a background job sums each day's hourly file into the
-  monthly daily-totals file, then deletes the hourly file.
-- **Disk budget:** required, with no default. `trc-server init` won't start
-  without it (e.g. `--disk-budget 200MB`). Rough guide: each member produces
-  about 10 KB of hourly data per day, and daily totals are about 24× smaller.
-  So 200 MB holds about 90 days of hourly data for 100 members, plus years of
-  daily totals. Before each write, the server deletes the oldest files until
-  the data fits. It deletes whole files, so space is freed
-  immediately and bbolt's "file never shrinks" problem doesn't arise.
-  Recommended headroom: keep the budget to 80–85% of the disk.
+- **Engine:** bbolt, with **one file per time period** in the data
+  directory: `hourly/YYYY-MM-DD.db` holds a day's signed hour records, and
+  `daily/YYYY-MM.db` a month's daily totals. Members, invites and devices are
+  in `instance.db`.
+- **Disk budget:** required, with no default (e.g. `--disk-budget 200MB`;
+  `MB` and `GB` are powers of 1000, `MiB` and `GiB` of 1024; at least 10 MB).
+  Rough guide: each member produces about 10 KB of hourly data per day, and
+  daily totals are about 24× smaller. So 200 MB holds about 90 days of hourly
+  data for 100 members, plus years of daily totals. Recommended headroom:
+  keep the budget to 80–85% of the disk.
+- **Staying in budget:** after each report and every hour, while the data
+  directory is over budget, the server:
+  1. downsamples the oldest hourly day older than 35 days (covering the web
+     UI's 30-day views),
+  2. otherwise deletes the oldest month of daily totals, except the current
+     month,
+  3. otherwise downsamples the oldest hourly day before today,
+  4. otherwise logs that only today's data is left and keeps running.
+
+  It deletes whole files, so space is freed immediately and bbolt's "file
+  never shrinks" problem doesn't arise. Hourly detail is kept as long as the
+  budget allows.
+- **Downsampling** sums an hourly day into its month's file, records that
+  the day is done, then deletes the hourly file. Totals are written, not
+  added, so repeating an interrupted downsample is harmless, and leftover
+  hourly files are removed at startup. Daily totals don't keep signatures,
+  since they are sums. Records for a day that was already downsampled are
+  refused as too old, and `trc` stops sending them.
 - **Oldest data query:** the server can report the oldest date it still holds
   at each level of detail.
 
@@ -321,9 +409,18 @@ catalog daily. It uses it to map model IDs to families and to estimate cost.
 
 ### Networking and packaging
 
-- A single binary that obtains its own TLS certificates (`autocert`).
-- **Separate ports** for gRPC and the web UI. The web URL is advertised
-  through `GetInstance`.
+- A single binary. `trc-server run` picks TLS from the instance URL:
+  - `https://` with no certificate flags: certificates from Let's Encrypt
+    (`autocert`, TLS-ALPN on the web port, which must then be `:443`;
+    `--http-listen :80` adds HTTP-01 challenges and a redirect to https).
+  - `https://` with `--tls-cert` and `--tls-key`: your own certificate.
+  - `http://`: no TLS, for testing or behind a TLS-terminating proxy; the
+    server logs a warning.
+- **Separate ports** for gRPC (`--grpc-listen`, default `:7443`) and the web
+  UI. The discovery document advertises the gRPC address
+  (`--grpc-advertise`, default the URL's host with the gRPC port).
+- Every web page carries the attribution required by the license's
+  Section 7(b) term.
 
 ## 7. Web UI
 
@@ -350,20 +447,28 @@ catalog daily. It uses it to map model IDs to families and to estimate cost.
 The command surface is a sketch. Each step of `trc init` is also its own
 command.
 
-| Command | Purpose |
-|---|---|
-| `trc init` | Guided setup: create or import a key, optionally join, install the service, show status |
-| `trc join <invite-url>` | Join a leaderboard (creates a key if needed) |
-| `trc open [me \| compare <member>…]` | Open the board in your browser and print the URL; enrolls a passkey on a new browser |
-| `trc status` | Joined leaderboards, last push, queued data, key age |
-| `trc key show \| rotate \| export \| import \| send \| receive` | Key management and moving keys between machines |
-| `trc service install \| uninstall` | launchd agent (macOS), systemd user unit (Linux), scheduled task at logon (Windows) |
-| `trc daemon` | Run in the foreground |
-| `trc admin invite [list \| revoke]`, `trc admin remove` | Owner commands (signed calls) |
-| `trc-server init` | Create an instance and print the owner invite |
+| Command | Purpose | Status |
+|---|---|---|
+| `trc init [--import file]` | Create or import your identity; later also join, install the service and show status | identity only |
+| `trc join <invite-url> [--name] [--backfill]` | Join a board (creates a key if needed) and push. With a board URL and no code, reconnects an existing member's new device | done |
+| `trc push [--board]` | Send changed hours to every board | done; the daemon will run it |
+| `trc status` | Your identity, boards and their last push, and collected usage | done |
+| `trc members` | A board's members and when each last reported | done |
+| `trc leave [--board]` | Leave a board | done |
+| `trc open [me \| compare <member>…]` | Open the board in your browser and print the URL; enrolls a passkey on a new browser | M5 |
+| `trc key show \| rotate \| export \| import \| send \| receive` | Key management and moving keys between machines; `rotate` tells every board | done |
+| `trc service install \| uninstall` | launchd agent (macOS), systemd user unit (Linux), scheduled task at logon (Windows) | M4 |
+| `trc daemon` | Run in the foreground | M4 |
+| `trc admin invite [list \| revoke <id>]`, `trc admin remove <member>` | Owner commands (signed calls) | done |
+| `trc-server init`, `run`, `owner-invite` | Create an instance, serve it, replace a lost owner invite | done |
 
-- **Config file:** TOML, read with our own minimal parser (standard library
-  only). It's mostly written by `trc` commands.
+`--board` picks a board by its name (the URL's host) or URL when you're on
+several.
+
+- **Config file:** `<trc home>/config.toml`, TOML read with our own
+  parser (standard library only): `[[board]]` tables with string, integer
+  and boolean values. Anything else is rejected with its line number rather
+  than misread. It's written by `trc` commands; the parser is fuzzed.
 
 ## 9. Distribution
 
@@ -466,3 +571,10 @@ only the always-on peer (`trc-server`). Peer-only groups follow in v2.
    dependency?
 6. **v1 protocol readiness:** the v1 `.proto` design must already cover
    log-exchange sync between peers, so v2 doesn't need a new major version.
+   Signed, grow-only hour records are already the unit peers would
+   exchange; v2 still needs a method to list and fetch them.
+7. **Transcript cleanup:** Claude Code deletes transcripts after
+   `cleanupPeriodDays` (30 days by default). `trc` keeps its own running
+   totals, so usage survives that, but only if `trc` scanned the files
+   first. The daemon (M4) must scan often enough, and `trc join` on a new
+   machine can only report what's still on disk.
