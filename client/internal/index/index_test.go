@@ -26,6 +26,8 @@ type env struct {
 	dir  string
 	file string
 	st   *index.State
+	// mtime is the last write's modification time.
+	mtime time.Time
 }
 
 func newEnv(t *testing.T) *env {
@@ -51,9 +53,15 @@ func (e *env) write(content string) {
 	if err := os.WriteFile(e.file, []byte(content), 0o644); err != nil {
 		e.t.Fatal(err)
 	}
-	// Make sure the mtime differs between writes even on coarse clocks.
-	future := time.Now().Add(time.Duration(len(content)) * time.Millisecond)
-	os.Chtimes(e.file, future, future)
+	// Give every write its own mtime: two quick writes of the same length
+	// can otherwise share one on coarse clocks (Windows) and look unchanged.
+	if e.mtime.IsZero() {
+		e.mtime = time.Now().Truncate(time.Second)
+	}
+	e.mtime = e.mtime.Add(time.Second)
+	if err := os.Chtimes(e.file, e.mtime, e.mtime); err != nil {
+		e.t.Fatal(err)
+	}
 }
 
 func (e *env) output() int64 {
