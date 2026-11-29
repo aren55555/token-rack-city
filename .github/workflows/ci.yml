@@ -41,6 +41,13 @@ jobs:
           for m in client protocol server; do
             (cd $m && go vet ./... && go test -race ./...) || exit 1
           done
+      - name: OS-specific tests, verbose
+        # Shows whether these ran or skipped on each OS, and the measured
+        # footprint.
+        env:
+          TRC_SERVICE_TEST: "1"
+        working-directory: client
+        run: go test -count=1 -v -run '^(TestRealService|TestDaemonFootprint|TestWatcher|TestLockAcrossProcesses)$' ./internal/service ./internal/watch ./internal/flock ./cmd/trc 2>&1 | grep -E '^(=== RUN|--- |\s+\S+_test\.go|service |ok|FAIL)'
 
   proto:
     runs-on: ubuntu-latest
