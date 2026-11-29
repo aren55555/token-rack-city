@@ -170,18 +170,69 @@ docs/
 
 ### Watching
 
-- Native file-change events through `syscall`: inotify (Linux), kqueue
-  (macOS), `ReadDirectoryChanges` (Windows).
-- A **polling fallback** that checks file sizes and modification times every
-  30–60 seconds, for network filesystems and as a safety net.
+- **Native file-change events** through `syscall` and `golang.org/x/sys`
+  (`client/internal/watch`). An event only says "something changed"; the
+  indexer finds out what by comparing sizes and modification times.
+  - Linux: inotify on every directory under the roots, adding new
+    directories as they appear.
+  - macOS: kqueue, which needs a descriptor per watched item. It watches
+    every directory (new and removed files) and each file changed in the
+    last 24 hours (appends), at most 2,048 items. Tools append to the
+    sessions they're running, and a new session is a new file.
+  - Windows: one recursive `ReadDirectoryChangesW` per root.
+  - Other systems: polling only.
+- A **polling fallback** that fingerprints file sizes and modification
+  times: every 5 minutes when events cover everything, every minute when
+  they don't (no watcher, or over the macOS cap). It also notices new roots,
+  such as a first Codex session, and watches them.
 - **Incremental:** the daemon stores a byte offset per file and reads only
   what's new.
 - **Deduplication on each machine** by message or request ID. Resumed sessions
   copy earlier messages into new files.
 - **The daemon keeps its own totals.** Tools delete old transcripts (Claude
   Code after 30 days by default).
-- **Budget:** under 15 MB of memory and about 0% CPU when idle. CI enforces
-  this.
+- **Budget:** under 15 MB of memory and about 0% CPU when idle.
+  `TestDaemonFootprint` enforces it in CI on macOS (physical footprint, as
+  Activity Monitor shows it) and Linux (anonymous resident memory). Measured
+  on macOS: 7.6 MB on the test fixtures, 11.5 MB after scanning a month of
+  real transcripts, and no measurable CPU over 30 idle seconds. The daemon
+  loads the usage state only during a scan, returns the memory afterwards,
+  and runs on at most two processors (fewer threads, each with a stack).
+- **Locking:** the daemon and `trc` commands that change trc's files take an
+  exclusive lock (`state/lock`), so they never interleave. Commands hold it
+  briefly; the daemon waits up to 30 seconds for it. A second lock
+  (`state/daemon.lock`) allows one daemon per trc home. `trc status` reads
+  the daemon's status from `state/daemon.json`.
+
+### Background service
+
+`trc service install` (and `trc join`) runs `trc daemon` from login,
+without administrator rights (`client/internal/service`):
+
+| OS | How | Where |
+|---|---|---|
+| macOS | launchd agent, `ProcessType` Background, restarted if it crashes | `~/Library/LaunchAgents/io.github.aren55555.trc.plist` |
+| Linux | systemd user unit, `Nice=10`, idle I/O priority, restarted on failure | `~/.config/systemd/user/trc.service` |
+| Windows | Task Scheduler task at the user's logon, below-normal priority, restarted on failure | task `token-rack-city` |
+
+- The service runs the `trc` on `PATH` if it's the same program (a package
+  manager's symlink survives upgrades), else the running program's path.
+  It refuses `go run` and test builds.
+- Service managers start programs with a minimal environment, so
+  `TRC_HOME`, `XDG_CONFIG_HOME`, `CLAUDE_CONFIG_DIR` and `CODEX_HOME`, if
+  set, are passed as `--setenv` arguments. One mechanism covers all three
+  systems; Task Scheduler can't set environment variables.
+- The daemon logs to `<trc home>/state/daemon.log`, kept under 2 MiB (the
+  current file and one older one); launchd and Task Scheduler don't rotate
+  logs.
+- On Windows, a console program started at logon gets a console window. The
+  daemon closes it (`FreeConsole`) when it's the window's only process, so
+  a window flashes briefly at logon. A windowless build would avoid that;
+  packaging (M6) can revisit it.
+- A second daemon exits successfully, so a service manager doesn't keep
+  restarting it.
+- Not yet handled: restarting the daemon after an upgrade replaces the
+  binary. Packaging (M6) should restart the service after upgrading.
 
 ### What is sent
 
@@ -221,13 +272,16 @@ token_type ∈ {input, output, cache_read, cache_write, reasoning}
     **only reports hours from the moment it joined**, recorded as `since` in
     its config. `--backfill` reports everything.
   - If Claude Code adds cloud sync later, this decision needs revisiting.
-- **Push timing:** after a change, wait for about 60 seconds of quiet (at most
-  5 minutes during constant activity), then push.
-- **Offline:** totals are queued on disk and sent when the leaderboard is
-  reachable again.
+- **Push timing** (`client/internal/daemon`): the daemon scans and pushes
+  at startup. After a change it waits for 60 seconds of quiet, but at most
+  5 minutes after the first change during constant activity, then scans.
+  It pushes only if the scan found new usage or a board's last push failed,
+  so an idle machine makes no network calls.
+- **Offline:** totals stay on disk. A failed push is retried after 1 minute,
+  doubling to at most 30 minutes, and the next change also retries.
 - **Every leaderboard you join gets all of your usage.** Nothing is published
   until you explicitly join one.
-- **Pushing** (`trc push`; the daemon will do this automatically):
+- **Pushing** (`trc push`, and the daemon after each scan):
   `trc` turns its running totals into one record per hour, and sends only
   the hours whose counts changed since the board last accepted them (a hash
   per hour in `<trc home>/state/push/<board>.json`), signed at send time,
@@ -360,7 +414,9 @@ trusted authority.
    3. sends `JoinInstance` signed with the new key (proving the invitee holds
       it; the code is used up in a single transaction),
    4. pushes the device's usage,
-   5. installs the background service (M4),
+   5. installs the background service, unless it's already installed or
+      `--no-service` (or `TRC_NO_SERVICE=1`, for packagers and tests) says
+      not to. Failing to install only warns.
    6. opens the browser with a short-lived, single-use enrollment link signed
       with the key (M5).
 4. The browser registers a **passkey** for that member.
@@ -451,14 +507,14 @@ command.
 |---|---|---|
 | `trc init [--import file]` | Create or import your identity; later also join, install the service and show status | identity only |
 | `trc join <invite-url> [--name] [--backfill]` | Join a board (creates a key if needed) and push. With a board URL and no code, reconnects an existing member's new device | done |
-| `trc push [--board]` | Send changed hours to every board | done; the daemon will run it |
+| `trc push [--board]` | Send changed hours to every board | done |
 | `trc status` | Your identity, boards and their last push, and collected usage | done |
 | `trc members` | A board's members and when each last reported | done |
 | `trc leave [--board]` | Leave a board | done |
 | `trc open [me \| compare <member>…]` | Open the board in your browser and print the URL; enrolls a passkey on a new browser | M5 |
 | `trc key show \| rotate \| export \| import \| send \| receive` | Key management and moving keys between machines; `rotate` tells every board | done |
-| `trc service install \| uninstall` | launchd agent (macOS), systemd user unit (Linux), scheduled task at logon (Windows) | M4 |
-| `trc daemon` | Run in the foreground | M4 |
+| `trc service install \| uninstall \| status` | Run the daemon from login: launchd agent (macOS), systemd user unit (Linux), scheduled task at logon (Windows) | done |
+| `trc daemon [--log file]` | Watch, scan and push in the foreground | done |
 | `trc admin invite [list \| revoke <id>]`, `trc admin remove <member>` | Owner commands (signed calls) | done |
 | `trc-server init`, `run`, `owner-invite` | Create an instance, serve it, replace a lost owner invite | done |
 
@@ -485,8 +541,12 @@ several.
   lets users contribute new samples safely.
 - **Unit tests:** on macOS, Linux and Windows CI runners, including the
   file-watching code for each OS.
-- **Footprint check:** the daemon must stay under the idle memory and CPU
-  budget.
+- **Footprint check:** `TestDaemonFootprint` runs the built daemon and
+  fails if it's over the idle memory and CPU budget (macOS and Linux).
+- **Service managers:** with `TRC_SERVICE_TEST=1` (set in CI),
+  `TestRealService` installs a real launchd agent, systemd user unit or
+  scheduled task that runs a test helper, checks that it started, and
+  removes it.
 - **End-to-end:** a real `trc-server` with several `trc` clients covering
   join, push, rotation, transfer through a leaderboard, and checking the
   board's output.
@@ -576,5 +636,7 @@ only the always-on peer (`trc-server`). Peer-only groups follow in v2.
 7. **Transcript cleanup:** Claude Code deletes transcripts after
    `cleanupPeriodDays` (30 days by default). `trc` keeps its own running
    totals, so usage survives that, but only if `trc` scanned the files
-   first. The daemon (M4) must scan often enough, and `trc join` on a new
-   machine can only report what's still on disk.
+   first. The daemon scans at startup and within minutes of every change,
+   so this only loses usage on a machine where trc wasn't running for the
+   whole cleanup period, and `trc join` on a new machine can only report
+   what's still on disk.

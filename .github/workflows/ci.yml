@@ -33,6 +33,10 @@ jobs:
           unformatted=$(gofmt -l client protocol server)
           if [ -n "$unformatted" ]; then echo "gofmt needed:"; echo "$unformatted"; exit 1; fi
       - name: vet and test
+        env:
+          # Install and remove a real launchd agent, systemd user unit or
+          # scheduled task (client/internal/service).
+          TRC_SERVICE_TEST: "1"
         run: |
           for m in client protocol server; do
             (cd $m && go vet ./... && go test -race ./...) || exit 1

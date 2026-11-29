@@ -116,6 +116,7 @@ func cmdJoin(ctx context.Context, args []string, stdin io.Reader, stdout, stderr
 	name := fs.String("name", "", "your display name on this board (asked if not given)")
 	backfill := fs.Bool("backfill", false, "also report usage from before this device joined, even if your identity already reported from another device")
 	noPush := fs.Bool("no-push", false, "don't push usage right after joining")
+	noService := fs.Bool("no-service", false, "don't install the background service (also: TRC_NO_SERVICE=1)")
 	fs.Usage = func() {
 		fmt.Fprintln(stderr, "usage: trc join [flags] <invite-url>\n\nJoins a board with an invite URL. On a second device, the board's URL is enough.")
 		fs.PrintDefaults()
@@ -153,11 +154,14 @@ func cmdJoin(ctx context.Context, args []string, stdin io.Reader, stdout, stderr
 	if err != nil {
 		return err
 	}
-	if *noPush {
-		return nil
+	if !*noPush {
+		fmt.Fprintln(stdout)
+		if err := pushBoards(ctx, []string{b.Name}, stdout, stderr); err != nil {
+			return err
+		}
 	}
-	fmt.Fprintln(stdout)
-	return pushBoards(ctx, []string{b.Name}, stdout, stderr)
+	ensureService(stdout, stderr, *noService)
+	return nil
 }
 
 // joinBoard joins (or, for an existing member, reconnects to) the board at
@@ -433,6 +437,9 @@ func cmdLeave(ctx context.Context, args []string, stdout, stderr io.Writer) erro
 		fmt.Fprintln(stdout, " The board deleted your usage.")
 	}
 	fmt.Fprintln(stdout, "Your other devices with this identity have left too; this only removed the board from this machine's config.")
+	if len(cfg.Boards) == 0 {
+		fmt.Fprintln(stdout, "You're on no boards now. \"trc service uninstall\" removes the background service.")
+	}
 	return nil
 }
 

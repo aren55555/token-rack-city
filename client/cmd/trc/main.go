@@ -17,6 +17,7 @@ import (
 	"os/signal"
 	"slices"
 	"strings"
+	"syscall"
 	"text/tabwriter"
 	"time"
 
@@ -39,6 +40,8 @@ Commands:
   init           Set up this machine: create or import your identity
   join <url>     Join a leaderboard with an invite URL
   push           Send new usage to your leaderboards
+  daemon         Watch your tools' logs and push automatically (foreground)
+  service        Install or remove the daemon as a login service
   status         Show collected usage and your leaderboards
   members        List a leaderboard's members
   leave          Leave a leaderboard
@@ -51,7 +54,7 @@ Run "trc <command> -h" for a command's flags.
 `
 
 func main() {
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	if err := run(ctx, os.Args[1:], os.Stdin, os.Stdout, os.Stderr); err != nil {
 		if !errors.Is(err, flag.ErrHelp) {
@@ -66,6 +69,13 @@ func run(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.
 		fmt.Fprint(stderr, usageText)
 		return flag.ErrHelp
 	}
+	if needsLock(args) {
+		l, err := lockState(ctx, stderr)
+		if err != nil {
+			return err
+		}
+		defer l.Unlock()
+	}
 	switch args[0] {
 	case "init":
 		return cmdInit(args[1:], stdin, stdout, stderr)
@@ -75,6 +85,10 @@ func run(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.
 		return cmdJoin(ctx, args[1:], stdin, stdout, stderr)
 	case "push":
 		return cmdPush(ctx, args[1:], stdout, stderr)
+	case "daemon":
+		return cmdDaemon(ctx, args[1:], stdout, stderr)
+	case "service":
+		return cmdService(args[1:], stdout, stderr)
 	case "leave":
 		return cmdLeave(ctx, args[1:], stdout, stderr)
 	case "members":
@@ -126,6 +140,9 @@ func cmdStatus(ctx context.Context, args []string, stdout, stderr io.Writer) err
 	if err := printBoards(stdout); err != nil {
 		return err
 	}
+	if err := printDaemon(stdout, false); err != nil {
+		return err
+	}
 	fmt.Fprintln(stdout)
 	printStatus(stdout, st.Totals(), stats, time.Since(start), time.Now())
 	return nil
@@ -147,7 +164,7 @@ func printIdentityLine(w io.Writer) error {
 	return nil
 }
 
-var windows = []struct {
+var periods = []struct {
 	label string
 	d     time.Duration // zero means all time
 }{
@@ -165,8 +182,8 @@ func printStatus(w io.Writer, totals usage.Totals, stats index.Stats, took time.
 		return
 	}
 
-	sums := make([]map[usage.Series]usage.Tokens, len(windows))
-	for i, win := range windows {
+	sums := make([]map[usage.Series]usage.Tokens, len(periods))
+	for i, win := range periods {
 		var since time.Time
 		if win.d > 0 {
 			since = now.Add(-win.d)
@@ -178,13 +195,13 @@ func printStatus(w io.Writer, totals usage.Totals, stats index.Stats, took time.
 	fmt.Fprintln(w, "Output tokens")
 	tw := tabwriter.NewWriter(w, 0, 0, 2, ' ', tabwriter.AlignRight)
 	fmt.Fprint(tw, "TOOL\tMODEL\t")
-	for _, win := range windows {
+	for _, win := range periods {
 		fmt.Fprintf(tw, "%s\t", win.label)
 	}
 	fmt.Fprintln(tw)
 	for _, s := range usage.SortedSeries(all) {
 		fmt.Fprintf(tw, "%s\t%s\t", s.Tool, s.Model)
-		for i := range windows {
+		for i := range periods {
 			fmt.Fprintf(tw, "%s\t", humanCount(sums[i][s].Output))
 		}
 		fmt.Fprintln(tw)

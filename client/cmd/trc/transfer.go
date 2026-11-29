@@ -125,6 +125,11 @@ The board only relays ciphertext.`)
 			if err != nil {
 				return err
 			}
+			l, err := lockState(ctx, stderr)
+			if err != nil {
+				return err
+			}
+			defer l.Unlock()
 			if err := keystore.Save(idPath, id); err != nil {
 				return err
 			}

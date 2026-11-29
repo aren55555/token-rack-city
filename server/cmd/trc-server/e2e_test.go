@@ -53,15 +53,32 @@ type machine struct {
 	home string
 }
 
+var fixtures = filepath.Join("..", "..", "..", "client", "internal", "source")
+
+// newMachine makes a machine whose Claude Code logs are a copy of the
+// fixtures, so the test can add to them.
+func newMachine(t *testing.T, bin, home string) *machine {
+	t.Helper()
+	if err := os.CopyFS(filepath.Join(home, "claude"), os.DirFS(filepath.Join(fixtures, "claudecode", "testdata"))); err != nil {
+		t.Fatal(err)
+	}
+	return &machine{t: t, bin: bin, home: home}
+}
+
 func (m *machine) env() []string {
-	client := filepath.Join("..", "..", "..", "client", "internal", "source")
 	abs := func(p string) string { a, _ := filepath.Abs(p); return a }
 	return append(os.Environ(),
 		"HOME="+m.home, "USERPROFILE="+m.home, "XDG_CONFIG_HOME=", "AppData="+m.home,
 		"TRC_HOME="+filepath.Join(m.home, "trc"),
-		"CLAUDE_CONFIG_DIR="+abs(filepath.Join(client, "claudecode", "testdata")),
-		"CODEX_HOME="+abs(filepath.Join(client, "codex", "testdata")),
+		"TRC_NO_SERVICE=1", // never install a real service from a test
+		"CLAUDE_CONFIG_DIR="+filepath.Join(m.home, "claude"),
+		"CODEX_HOME="+abs(filepath.Join(fixtures, "codex", "testdata")),
 	)
+}
+
+// session is the machine's main Claude Code transcript.
+func (m *machine) session() string {
+	return filepath.Join(m.home, "claude", "projects", "-home-user-proj", "sess-1.jsonl")
 }
 
 // run runs trc and returns its combined output.
@@ -158,12 +175,10 @@ func TestEndToEnd(t *testing.T) {
 		t.Helper()
 		return regexp.MustCompile(`Identity: +(\S+)`).FindStringSubmatch(m.must("key", "show"))[1]
 	}
-	newMachine := func(name string) *machine {
-		return &machine{t: t, bin: bin, home: filepath.Join(tmp, name)}
-	}
+	machineNamed := func(name string) *machine { return newMachine(t, bin, filepath.Join(tmp, name)) }
 
 	// The owner joins and pushes the fixtures' usage.
-	laptop := newMachine("laptop")
+	laptop := machineNamed("laptop")
 	o := laptop.must("join", ownerURL, "--name", "Olive")
 	contains(t, o, "Created your identity", "Board: E2E Board", `Joined as "Olive" (owner)`, "sent ")
 	ownerID := idOf(laptop)
@@ -181,7 +196,7 @@ func TestEndToEnd(t *testing.T) {
 		t.Fatalf("no invite URL in:\n%s", inv)
 	}
 	contains(t, laptop.must("admin", "invite", "list"), "0 of 2")
-	bea := newMachine("bea")
+	bea := machineNamed("bea")
 	contains(t, bea.must("join", beaURL, "--name", "Bea"), `Joined as "Bea" (member)`)
 	beaID := idOf(bea)
 	contains(t, laptop.must("members"), "Olive (owner) (you)", "Bea")
@@ -193,7 +208,7 @@ func TestEndToEnd(t *testing.T) {
 	// The owner moves the identity to a desktop through the board. The
 	// desktop sees the same logs (as if ~/.claude were copied), but its
 	// history mustn't be counted again.
-	desktop := newMachine("desktop")
+	desktop := machineNamed("desktop")
 	recv := exec.Command(bin, "key", "receive", webURL)
 	recv.Env = desktop.env()
 	pipe, _ := recv.StdoutPipe()
@@ -236,6 +251,46 @@ func TestEndToEnd(t *testing.T) {
 	if err == nil || !strings.Contains(stale, "rotated away") {
 		t.Errorf("push with a rotated-away key: %v\n%s", err, stale)
 	}
+
+	// The daemon pushes new usage by itself, with the rotated key.
+	daemon := exec.Command(bin, "daemon", "--quiet", "200ms", "--max-wait", "1s", "--poll", "300ms")
+	daemon.Env = laptop.env()
+	var daemonLog bytes.Buffer
+	daemon.Stdout, daemon.Stderr = &daemonLog, &daemonLog
+	if err := daemon.Start(); err != nil {
+		t.Fatal(err)
+	}
+	stopDaemon := func() {
+		if daemon.Process == nil || daemon.ProcessState != nil {
+			return
+		}
+		if runtime.GOOS == "windows" {
+			daemon.Process.Kill()
+		} else {
+			daemon.Process.Signal(os.Interrupt)
+		}
+		daemon.Wait()
+	}
+	defer stopDaemon()
+	waitFor := func(what string, ok func() bool) {
+		t.Helper()
+		for deadline := time.Now().Add(20 * time.Second); !ok(); time.Sleep(50 * time.Millisecond) {
+			if time.Now().After(deadline) {
+				t.Fatalf("timed out waiting for %s; daemon log:\n%s", what, daemonLog.String())
+			}
+		}
+	}
+	waitFor("the daemon to start", func() bool { return strings.Contains(laptop.must("status"), "Daemon: running") })
+	line := `{"type":"assistant","timestamp":"` + time.Now().UTC().Format(time.RFC3339) + `","sessionId":"sess-1","requestId":"req_daemon","message":{"id":"msg_daemon","type":"message","role":"assistant","model":"claude-opus-5-5","content":[],"usage":{"input_tokens":1,"output_tokens":1000}}}` + "\n"
+	f, err := os.OpenFile(laptop.session(), os.O_APPEND|os.O_WRONLY, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.WriteString(line)
+	f.Close()
+	waitFor("the daemon to push the new response", func() bool { return output(ownerID) == 1364 })
+	stopDaemon()
+	contains(t, laptop.must("status"), "Daemon: not running")
 
 	// Bea leaves; her usage goes with her.
 	if output(beaID) != 364 {
