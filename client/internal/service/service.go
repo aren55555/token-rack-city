@@ -44,6 +44,14 @@ func Installed(name string) (bool, error) { return installed(name) }
 // or the task's name.
 func Where(name string) string { return where(name) }
 
+// Stop stops the installed service's program without uninstalling it, e.g.
+// so a package manager can replace it. It starts again at next login, or
+// with Start.
+func Stop(name string) error { return stop(name) }
+
+// Start starts the installed service's program if it isn't running.
+func Start(name string) error { return start(name) }
+
 // command runs a service-manager command; tests replace it.
 var command = func(name string, args ...string) ([]byte, error) {
 	return exec.Command(name, args...).CombinedOutput()

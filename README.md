@@ -11,7 +11,7 @@ and over time.
 
 > **Status:** early development. You can run a board, join it, and see it
 > in the web UI (`trc open`), and `trc` reports your usage in the background
-> from login. Packages aren't built yet. See
+> from login. Packages are set up but not yet released. See
 > [docs/DESIGN.md](docs/DESIGN.md) for the full design and open questions.
 
 ## How it works
@@ -42,11 +42,14 @@ and over time.
 
 ## Joining a leaderboard
 
-The owner clicks **Invite** and sends you a link. Open it, paste the one command
-it shows, and you're on the board:
+The owner clicks **Invite** and sends you a link. Open it: it shows how to
+install `trc` on your OS and the one command that joins:
 
 ```console
-brew install aren55555/tap/trc && trc join https://board.example.com/join/7F3K-Q9XM-2HDP
+brew install --cask aren55555/tap/trc       # macOS
+winget install aren55555.trc                # Windows (or Scoop, or the .msi)
+sudo apt install ./trc_amd64.deb            # Debian/Ubuntu, from the releases page
+trc join https://board.example.com/join/7F3K-Q9XM-2HDP
 ```
 
 `trc join` creates your key if needed, asks for a display name, installs the
@@ -68,6 +71,17 @@ trc-server init --name "Acme Engineering" --url https://board.example.com \
 trc-server run                        # gets a certificate from Let's Encrypt
 ```
 
+Or with the container image (data in the `trc-data` volume):
+
+```console
+docker run --rm -v trc-data:/data ghcr.io/aren55555/trc-server \
+    init --data /data --name "Acme Engineering" --url https://board.example.com --disk-budget 200MB
+docker run -d --restart unless-stopped -v trc-data:/data \
+    -p 443:443 -p 7443:7443 ghcr.io/aren55555/trc-server
+```
+
+`trc-server` binaries for macOS, Linux and Windows are on the
+[releases page](https://github.com/aren55555/token-rack-city/releases).
 The web UI is served on port 443 and the gRPC API on 7443. With your own
 certificate, pass `--tls-cert` and `--tls-key`. Every member's usage is signed
 by their own key, so the host can't fake or edit it.
@@ -83,7 +97,7 @@ the repo to get Go, buf and the protobuf generators.
 mise run test     # all tests, with the race detector
 mise run lint     # gofmt + go vet
 mise run proto    # buf lint, Google api-linter, regenerate protocol/gen
-mise run fuzz     # fuzz the log and config parsers
+mise run fuzz     # fuzz the log and config parsers and sign-in links
 
 cd client && go run ./cmd/trc status    # your collected usage
 ```
@@ -93,6 +107,9 @@ install | uninstall | status` manages it as a login service. Joining a
 board installs the service; pass `--no-service` (or set
 `TRC_NO_SERVICE=1`) when trying things out. `trc open` opens the board in
 your browser, signed in; `--print` prints the one-time link instead.
+
+[docs/RELEASING.md](docs/RELEASING.md) covers releases: GoReleaser builds
+the archives, packages, cask, manifests and container image from a tag.
 
 The repo is a Go workspace of three modules: `client/` (`trc`), `server/`
 (`trc-server`) and `protocol/` (`.proto` files, generated code, and the

@@ -66,6 +66,24 @@ func TestInstallCommands(t *testing.T) {
 	}
 
 	calls = nil
+	if err := Stop(spec.Name); err != nil {
+		t.Fatal(err)
+	}
+	if err := Start(spec.Name); err != nil {
+		t.Fatal(err)
+	}
+	stopStart := map[string][]string{
+		"darwin":  {"launchctl kill SIGTERM gui/", "launchctl kickstart gui/"},
+		"linux":   {"systemctl --user stop " + spec.Name, "systemctl --user start " + spec.Name},
+		"windows": {"schtasks /End /TN " + spec.Name, "schtasks /Run /TN " + spec.Name},
+	}[runtime.GOOS]
+	for i, w := range stopStart {
+		if len(calls) <= i || !strings.HasPrefix(calls[i], w) {
+			t.Errorf("stop/start ran %q, want %q first", calls, w)
+		}
+	}
+
+	calls = nil
 	if err := Uninstall(spec.Name); err != nil {
 		t.Fatal(err)
 	}

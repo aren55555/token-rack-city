@@ -175,6 +175,32 @@ func cmdDaemon(ctx context.Context, args []string, stdout, stderr io.Writer) err
 		fmt.Fprintf(stderr, "trc daemon running; logging to %s\n", *logPath)
 	}
 
+	// Restart with the new version when a package manager upgrades trc.
+	ctx, cancel := context.WithCancelCause(ctx)
+	defer cancel(nil)
+	if canReexec {
+		if path, err := daemonExe(); err == nil {
+			if w, err := watchExe(path); err == nil {
+				go func() {
+					t := time.NewTicker(exeCheckEvery)
+					defer t.Stop()
+					for {
+						select {
+						case <-ctx.Done():
+							return
+						case <-t.C:
+							if w.changed() {
+								log.Info("trc was upgraded; restarting with the new version", "path", path)
+								cancel(errUpgraded)
+								return
+							}
+						}
+					}
+				}()
+			}
+		}
+	}
+
 	err = daemon.Run(ctx, daemon.Options{
 		Roots: func() []string {
 			var roots []string
@@ -196,9 +222,20 @@ func cmdDaemon(ctx context.Context, args []string, stdout, stderr io.Writer) err
 			}
 		},
 	})
+	if errors.Is(context.Cause(ctx), errUpgraded) {
+		log.Info("trc daemon stopped for the upgrade")
+		return errUpgraded
+	}
 	log.Info("trc daemon stopped")
 	return err
 }
+
+// exeCheckEvery is how often the daemon checks whether trc was upgraded,
+// and daemonExe what it watches. Tests change them.
+var (
+	exeCheckEvery = time.Minute
+	daemonExe     = exePath
+)
 
 // daemonCycle scans the logs and, if anything changed or an earlier push
 // failed, pushes to every board.

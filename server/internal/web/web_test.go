@@ -95,3 +95,36 @@ func (l testLog) Write(b []byte) (int, error) {
 	l.t.Log(strings.TrimSpace(string(b)))
 	return len(b), nil
 }
+
+func TestInstallsForVisitor(t *testing.T) {
+	for ua, first := range map[string]string{
+		"Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/131.0":                            "Windows",
+		"Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) Safari/605.1.15":                   "macOS",
+		"Mozilla/5.0 (X11; Ubuntu; Linux x86_64; rv:133.0) Firefox/133.0":                   "Linux (Debian, Ubuntu)",
+		"Mozilla/5.0 (X11; Fedora; Linux x86_64; rv:133.0) Firefox/133.0":                   "Linux (Fedora, RHEL)",
+		"Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) Version/18.0 Mobile/15E148": "macOS", // no guess: list order
+	} {
+		got := installs(ua)
+		if len(got) != 4 || got[0].OS != first {
+			t.Errorf("%q: first is %q, want %q", ua, got[0].OS, first)
+		}
+		open := 0
+		for _, in := range got {
+			if in.Open {
+				open++
+			}
+		}
+		if want := map[bool]int{true: 0, false: 1}[strings.Contains(ua, "iPhone")]; open != want {
+			t.Errorf("%q: %d open", ua, open)
+		}
+	}
+	h, invite := handler(t)
+	req := httptest.NewRequest("GET", "/join/"+invite, nil)
+	req.Header.Set("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64)")
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+	if body := rec.Body.String(); !strings.Contains(body, `<details class="install" open>
+    <summary>Windows</summary>`) || !strings.Contains(body, "winget install aren55555.trc") {
+		t.Errorf("join page for Windows:\n%s", body)
+	}
+}

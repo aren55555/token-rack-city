@@ -6,9 +6,19 @@
   a token-rack-city leaderboard. Joining shares only token counts (tool,
   model, token type and hour) from your Claude Code and Codex usage. Never
   prompts, code or file names.</p>
-  <p>With <code>trc</code> installed, run:</p>
+  <h2>1. Install trc</h2>
+  {{range .Body.Installs}}
+  <details class="install"{{if .Open}} open{{end}}>
+    <summary>{{.OS}}</summary>
+    <pre class="command">{{range $i, $c := .Commands}}{{if $i}}
+{{end}}{{$c}}{{end}}</pre>
+    {{with .Note}}<p class="note">{{.}}</p>{{end}}
+  </details>
+  {{end}}
+  <h2>2. Join</h2>
   <pre class="command">trc join {{.Body.JoinURL}}</pre>
-  <p class="note">This invite expires {{.Body.Expires.Format "Mon 2 Jan 2006 15:04 MST"}}.</p>
+  <p class="note">trc then reports your usage in the background and opens
+  this board in your browser. This invite expires {{.Body.Expires.Format "Mon 2 Jan 2006 15:04 MST"}}.</p>
 {{else}}
   <h1>Invite not valid</h1>
   <p>This invite is wrong, used up or expired. Ask the person who sent it for a

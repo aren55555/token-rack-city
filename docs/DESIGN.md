@@ -226,14 +226,21 @@ without administrator rights (`client/internal/service`):
 - The daemon logs to `<trc home>/state/daemon.log`, kept under 2 MiB (the
   current file and one older one); launchd and Task Scheduler don't rotate
   logs.
-- On Windows, a console program started at logon gets a console window. The
-  daemon closes it (`FreeConsole`) when it's the window's only process, so
-  a window flashes briefly at logon. A windowless build would avoid that;
-  packaging (M6) can revisit it.
+- On Windows, a console program started at logon gets a console window.
+  Releases therefore also ship `trcw.exe`, the same program built as a
+  Windows GUI program, and the service runs it when it's beside `trc.exe`.
+  Plain `trc.exe` (e.g. built from source) closes its console
+  (`FreeConsole`) when it's the window's only process, so a window flashes
+  briefly at logon.
 - A second daemon exits successfully, so a service manager doesn't keep
   restarting it.
-- Not yet handled: restarting the daemon after an upgrade replaces the
-  binary. Packaging (M6) should restart the service after upgrading.
+- **Upgrades:** on macOS and Linux the daemon checks every minute whether
+  the file it was started from (the package manager's symlink or path) was
+  replaced. If so, it stops cleanly and `exec`s the new version in the same
+  process, so the service manager sees no change. On Windows a running
+  program's file can't be replaced: the MSI stops the task before
+  installing and starts it after, and Scoop or winget users run
+  `trc service stop` and `start` around an upgrade.
 
 ### What is sent
 
@@ -574,7 +581,7 @@ command.
 | `trc leave [--board]` | Leave a board | done |
 | `trc open [me \| compare <member>…] [--print]` | Open the board in your browser, signed in (or print the one-time link); a browser without a passkey offers to add one | done |
 | `trc key show \| rotate \| export \| import \| send \| receive` | Key management and moving keys between machines; `rotate` tells every board | done |
-| `trc service install \| uninstall \| status` | Run the daemon from login: launchd agent (macOS), systemd user unit (Linux), scheduled task at logon (Windows) | done |
+| `trc service install \| uninstall \| status \| stop \| start` | Run the daemon from login: launchd agent (macOS), systemd user unit (Linux), scheduled task at logon (Windows); stop and start it, e.g. around an upgrade on Windows | done |
 | `trc daemon [--log file]` | Watch, scan and push in the foreground | done |
 | `trc admin invite [list \| revoke <id>]`, `trc admin remove <member>` | Owner commands (signed calls) | done |
 | `trc-server init`, `run`, `owner-invite` | Create an instance, serve it, replace a lost owner invite | done |
@@ -589,11 +596,35 @@ several.
 
 ## 9. Distribution
 
-- **Channels:** GitHub Releases (macOS, Linux and Windows, each on amd64 and
-  arm64), a Homebrew tap (`aren55555/tap/trc`), apt/deb and rpm packages, and
-  winget/Scoop.
+Releases are built by GoReleaser from a `v*` tag; [RELEASING.md](RELEASING.md)
+has the steps and the secrets.
+
+- **Channels:**
+  - GitHub Releases: `trc` and `trc-server` archives for macOS, Linux and
+    Windows, each on amd64 and arm64, named without the version
+    (`trc_linux_arm64.tar.gz`) so `/releases/latest/download/…` links always
+    get the newest.
+  - macOS: a Homebrew cask, `brew install --cask aren55555/tap/trc`.
+    Uninstalling it also removes the launchd agent, but never the identity.
+  - Windows: winget (`aren55555.trc`), a Scoop bucket, and a per-user MSI
+    (no administrator rights; adds trc to the user's `PATH`; removes the
+    scheduled task on uninstall). Not code-signed yet, so SmartScreen warns
+    on direct downloads.
+  - Linux: `.deb` and `.rpm` files on each release (no hosted apt or yum
+    repository yet). The packages only install the binary; `trc join`
+    sets up the per-user service.
+  - `trc-server`: the archives, and a multi-arch image,
+    `ghcr.io/aren55555/trc-server`, on distroless (CA certificates, time
+    zones, a non-root user, no shell), with its data in `/data`.
+  - The invite page shows the install command for the visitor's OS first.
+  - Not the Mac App Store: it requires a sandbox that can't read other
+    tools' logs or install a login agent, and only distributes app bundles.
+- **Signing:** macOS binaries are signed with a Developer ID certificate and
+  notarized (when the Apple secrets are set). Windows binaries aren't
+  signed yet.
 - **Verification:** SHA-256 checksums, signed with keyless Sigstore/cosign in
-  GitHub Actions, plus a record of how each release was built.
+  GitHub Actions; the container image is signed the same way; every file
+  has a GitHub build provenance attestation.
 
 ## 10. Testing
 

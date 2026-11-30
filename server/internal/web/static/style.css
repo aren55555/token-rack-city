@@ -247,3 +247,8 @@ th { text-align: left; font-weight: 600; }
 @media (prefers-reduced-motion: reduce) {
   * { transition: none !important; }
 }
+
+.install { margin: 0 0 .5rem; }
+.install summary { cursor: pointer; color: var(--ink-2); padding: .2rem 0; }
+.install[open] summary { color: var(--ink); }
+.install pre.command { margin: .4rem 0; }

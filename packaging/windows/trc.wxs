@@ -1,0 +1,71 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  SPDX-License-Identifier: AGPL-3.0-or-later
+
+  trc's Windows installer (WiX 5). A per-user install: no administrator
+  rights. It puts trc.exe and trcw.exe in %LocalAppData%\Programs\token-rack-city
+  and that folder on the user's PATH.
+
+  The background service is a scheduled task that trc creates on "trc join".
+  A running program's file can't be replaced, so installing stops the task
+  first and starts it again afterwards; uninstalling removes it.
+
+  Built by .github/workflows/release.yml:
+    wix build trc.wxs -arch x64 -ext WixToolset.Util.wixext -d Version=1.2.3 -d BinDir=<dir>
+-->
+<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs"
+     xmlns:util="http://wixtoolset.org/schemas/v4/wxs/util">
+  <Package Name="trc (token-rack-city)"
+           Manufacturer="Aren Patel"
+           Version="$(Version)"
+           UpgradeCode="7b1f0c3e-5a8d-4e2b-9c6f-3d4a1e8b2f70"
+           Scope="perUser"
+           Compressed="yes">
+    <SummaryInformation Description="Reports AI coding-tool token usage to self-hosted leaderboards" />
+    <MajorUpgrade DowngradeErrorMessage="A newer version of trc is already installed." />
+    <MediaTemplate EmbedCab="yes" />
+
+    <Property Id="ARPURLINFOABOUT" Value="https://github.com/aren55555/token-rack-city" />
+    <Property Id="ARPNOMODIFY" Value="1" />
+
+    <StandardDirectory Id="LocalAppDataFolder">
+      <Directory Id="ProgramsFolder" Name="Programs">
+        <Directory Id="INSTALLFOLDER" Name="token-rack-city" />
+      </Directory>
+    </StandardDirectory>
+
+    <ComponentGroup Id="Files" Directory="INSTALLFOLDER">
+      <Component Id="Programs">
+        <File Id="trc.exe" Source="$(BinDir)\trc.exe" />
+        <File Id="trcw.exe" Source="$(BinDir)\trcw.exe" />
+        <File Id="LICENSE" Source="$(BinDir)\LICENSE" Name="LICENSE.txt" />
+        <Environment Id="PATH" Name="PATH" Value="[INSTALLFOLDER]" Part="last" Action="set" System="no" Permanent="no" />
+        <RemoveFolder Id="RemoveInstallFolder" On="uninstall" />
+        <RemoveFolder Id="RemoveProgramsFolder" Directory="ProgramsFolder" On="uninstall" />
+        <!-- Per-user components need a registry key path. -->
+        <RegistryValue Root="HKCU" Key="Software\token-rack-city" Name="Installed" Type="integer" Value="1" KeyPath="yes" />
+      </Component>
+    </ComponentGroup>
+
+    <Feature Id="Main">
+      <ComponentGroupRef Id="Files" />
+    </Feature>
+
+    <!-- The background task. Each step ignores failure: there may be no task. -->
+    <SetProperty Id="StopTask" Value="&quot;[System64Folder]schtasks.exe&quot; /End /TN token-rack-city" Before="StopTask" Sequence="execute" />
+    <CustomAction Id="StopTask" BinaryRef="Wix4UtilCA_$(sys.BUILDARCHSHORT)" DllEntry="WixQuietExec" Execute="immediate" Return="ignore" />
+
+    <SetProperty Id="RemoveTask" Value="&quot;[INSTALLFOLDER]trc.exe&quot; service uninstall" Before="RemoveTask" Sequence="execute" />
+    <CustomAction Id="RemoveTask" BinaryRef="Wix4UtilCA_$(sys.BUILDARCHSHORT)" DllEntry="WixQuietExec" Execute="immediate" Return="ignore" />
+
+    <SetProperty Id="StartTask" Value="&quot;[System64Folder]schtasks.exe&quot; /Run /TN token-rack-city" Before="StartTask" Sequence="execute" />
+    <CustomAction Id="StartTask" BinaryRef="Wix4UtilCA_$(sys.BUILDARCHSHORT)" DllEntry="WixQuietExec" Execute="immediate" Return="ignore" />
+
+    <InstallExecuteSequence>
+      <Custom Action="StopTask" Before="InstallValidate" />
+      <!-- A real uninstall, not the old version's removal during an upgrade. -->
+      <Custom Action="RemoveTask" Before="RemoveFiles" Condition="REMOVE=&quot;ALL&quot; AND NOT UPGRADINGPRODUCTCODE" />
+      <Custom Action="StartTask" After="InstallFinalize" Condition="NOT REMOVE=&quot;ALL&quot;" />
+    </InstallExecuteSequence>
+  </Package>
+</Wix>

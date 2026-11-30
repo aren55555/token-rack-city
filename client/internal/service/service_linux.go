@@ -84,3 +84,7 @@ func installed(name string) (bool, error) {
 	}
 	return err == nil, err
 }
+
+func stop(name string) error { return systemctl("stop", name+".service") }
+
+func start(name string) error { return systemctl("start", name+".service") }

@@ -57,3 +57,7 @@ func installed(name string) (bool, error) {
 	_, err := command("schtasks", "/Query", "/TN", name)
 	return err == nil, nil
 }
+
+func stop(name string) error { return schtasks("/End", "/TN", name) }
+
+func start(name string) error { return schtasks("/Run", "/TN", name) }

@@ -619,9 +619,48 @@ func (h *Handler) join(w http.ResponseWriter, r *http.Request) {
 			body["Owner"] = o.DisplayName
 		}
 	}
+	body["Installs"] = installs(r.UserAgent())
 	status := http.StatusOK
 	if !valid {
 		status = http.StatusNotFound
 	}
 	h.render(w, r, status, "join.html", h.viewer(r), body)
+}
+
+// releases is where trc's packages are published.
+const releases = "https://github.com/aren55555/token-rack-city/releases/latest/download/"
+
+// install is how to install trc on one OS.
+type install struct {
+	OS       string
+	Open     bool // the visitor's OS, as far as the browser says
+	Commands []string
+	Note     string
+}
+
+// installs lists install commands per OS, the visitor's first.
+func installs(ua string) []install {
+	all := []install{
+		{OS: "macOS", Commands: []string{"brew install --cask aren55555/tap/trc"}},
+		{OS: "Windows", Commands: []string{"winget install aren55555.trc"},
+			Note: "Or with Scoop: scoop bucket add aren55555 https://github.com/aren55555/scoop-bucket, then scoop install trc. There's also an installer: " + releases + "trc_amd64.msi. Open a new terminal before joining."},
+		{OS: "Linux (Debian, Ubuntu)", Commands: []string{"curl -fLO " + releases + "trc_$(dpkg --print-architecture).deb", "sudo apt install ./trc_$(dpkg --print-architecture).deb"}},
+		{OS: "Linux (Fedora, RHEL)", Commands: []string{"sudo dnf install " + releases + "trc_$(uname -m).rpm"}},
+	}
+	open := -1
+	switch {
+	case strings.Contains(ua, "Windows"):
+		open = 1
+	case strings.Contains(ua, "Mac OS X") && !strings.Contains(ua, "iPhone") && !strings.Contains(ua, "iPad"):
+		open = 0
+	case strings.Contains(ua, "Fedora"), strings.Contains(ua, "Red Hat"):
+		open = 3
+	case strings.Contains(ua, "Linux") && !strings.Contains(ua, "Android"):
+		open = 2
+	}
+	if open < 0 {
+		return all
+	}
+	all[open].Open = true
+	return append([]install{all[open]}, append(all[:open:open], all[open+1:]...)...)
 }

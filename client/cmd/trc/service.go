@@ -51,11 +51,23 @@ func serviceExecutable() (string, error) {
 			a, errA := os.Stat(abs)
 			b, errB := os.Stat(exe)
 			if errA == nil && errB == nil && os.SameFile(a, b) {
-				return abs, nil
+				exe = abs
 			}
 		}
 	}
+	// On Windows, prefer trcw.exe beside trc.exe: the same program built
+	// without a console, so starting it at login flashes no window.
+	if runtime.GOOS == "windows" {
+		if w := filepath.Join(filepath.Dir(exe), "trcw.exe"); fileExists(w) {
+			return w, nil
+		}
+	}
 	return exe, nil
+}
+
+func fileExists(path string) bool {
+	fi, err := os.Stat(path)
+	return err == nil && fi.Mode().IsRegular()
 }
 
 func serviceSpec() (service.Spec, error) {
@@ -88,11 +100,13 @@ func serviceSpec() (service.Spec, error) {
 	}, nil
 }
 
-const serviceUsage = `usage: trc service [install | uninstall | status]
+const serviceUsage = `usage: trc service [install | uninstall | status | stop | start]
 
 Runs "trc daemon" in the background from login: a launchd agent on macOS,
 a systemd user unit on Linux, a scheduled task on Windows. No administrator
-rights needed.
+rights needed. "stop" stops the daemon until the next login or "start",
+e.g. before upgrading trc on Windows, where a running program can't be
+replaced.
 `
 
 func cmdService(args []string, stdout, stderr io.Writer) error {
@@ -119,6 +133,22 @@ func cmdService(args []string, stdout, stderr io.Writer) error {
 		return nil
 	case "status":
 		return printDaemon(stdout, true)
+	case "stop", "start":
+		if ok, err := service.Installed(serviceName()); err != nil || !ok {
+			return errors.Join(err, errors.New("the background service isn't installed; see \"trc service install\""))
+		}
+		if sub == "stop" {
+			if err := service.Stop(serviceName()); err != nil {
+				return err
+			}
+			fmt.Fprintln(stdout, "Stopped the background service. It starts again at login, or with \"trc service start\".")
+			return nil
+		}
+		if err := service.Start(serviceName()); err != nil {
+			return err
+		}
+		fmt.Fprintln(stdout, "Started the background service.")
+		return nil
 	case "-h", "-help", "--help", "help":
 		fmt.Fprint(stdout, serviceUsage)
 		return nil

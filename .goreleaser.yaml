@@ -1,0 +1,251 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# Release builds of trc and trc-server: archives, .deb and .rpm packages,
+# a Homebrew cask, a Scoop manifest, a winget manifest, and the trc-server
+# container image. .github/workflows/release.yml runs this on a "v*" tag;
+# docs/RELEASING.md lists the secrets it needs.
+#
+# Try it without publishing: goreleaser release --snapshot --clean --skip=docker
+version: 2
+
+project_name: token-rack-city
+
+builds:
+  - id: trc
+    dir: client
+    main: ./cmd/trc
+    binary: trc
+    env: [CGO_ENABLED=0]
+    goos: [darwin, linux, windows]
+    goarch: [amd64, arm64]
+    flags: [-trimpath]
+    ldflags:
+      - -s -w -X github.com/aren55555/token-rack-city/client/internal/buildinfo.Version=v{{ .Version }}
+    mod_timestamp: "{{ .CommitTimestamp }}"
+
+  # trc again, as a Windows GUI program: the background service runs this,
+  # so starting it at login doesn't flash a console window.
+  - id: trcw
+    dir: client
+    main: ./cmd/trc
+    binary: trcw
+    env: [CGO_ENABLED=0]
+    goos: [windows]
+    goarch: [amd64, arm64]
+    flags: [-trimpath]
+    ldflags:
+      - -s -w -H=windowsgui -X github.com/aren55555/token-rack-city/client/internal/buildinfo.Version=v{{ .Version }}
+    mod_timestamp: "{{ .CommitTimestamp }}"
+
+  - id: trc-server
+    dir: server
+    main: ./cmd/trc-server
+    binary: trc-server
+    env: [CGO_ENABLED=0]
+    goos: [darwin, linux, windows]
+    goarch: [amd64, arm64]
+    flags: [-trimpath]
+    ldflags:
+      - -s -w -X github.com/aren55555/token-rack-city/server/internal/buildinfo.Version=v{{ .Version }}
+    mod_timestamp: "{{ .CommitTimestamp }}"
+
+# Names without the version, so .../releases/latest/download/<name> always
+# gets the newest.
+archives:
+  - id: trc
+    ids: [trc, trcw]
+    name_template: trc_{{ .Os }}_{{ .Arch }}
+    formats: [tar.gz]
+    format_overrides:
+      - goos: windows
+        formats: [zip]
+    allow_different_binary_count: true
+    files: [LICENSE, README.md]
+
+  - id: trc-server
+    ids: [trc-server]
+    name_template: trc-server_{{ .Os }}_{{ .Arch }}
+    formats: [tar.gz]
+    format_overrides:
+      - goos: windows
+        formats: [zip]
+    files: [LICENSE, README.md]
+
+nfpms:
+  - id: trc-deb
+    ids: [trc]
+    package_name: trc
+    file_name_template: trc_{{ .Arch }}
+    formats: [deb]
+    vendor: token-rack-city
+    homepage: https://github.com/aren55555/token-rack-city
+    maintainer: Aren Patel <https://github.com/aren55555>
+    description: Reports AI coding-tool token usage to the token-rack-city leaderboards you join.
+    license: AGPL-3.0-or-later
+    section: utils
+    bindir: /usr/bin
+
+  # Named by the architecture "uname -m" prints, so install commands can
+  # use it directly.
+  - id: trc-rpm
+    ids: [trc]
+    package_name: trc
+    file_name_template: '{{ if eq .Arch "amd64" }}trc_x86_64{{ else }}trc_aarch64{{ end }}'
+    formats: [rpm]
+    vendor: token-rack-city
+    homepage: https://github.com/aren55555/token-rack-city
+    maintainer: Aren Patel <https://github.com/aren55555>
+    description: Reports AI coding-tool token usage to the token-rack-city leaderboards you join.
+    license: AGPL-3.0-or-later
+    bindir: /usr/bin
+
+checksum:
+  name_template: checksums.txt
+
+# Keyless Sigstore signature of the checksums, from the release workflow's
+# GitHub identity. Verify with:
+#   cosign verify-blob checksums.txt --bundle checksums.txt.sigstore.json \
+#     --certificate-identity-regexp '^https://github.com/aren55555/token-rack-city/' \
+#     --certificate-oidc-issuer https://token.actions.githubusercontent.com
+signs:
+  - cmd: cosign
+    artifacts: checksum
+    signature: "${artifact}.sigstore.json"
+    args:
+      - sign-blob
+      - "--bundle=${signature}"
+      - "${artifact}"
+      - --yes
+
+# Sign and notarize the macOS binaries when the Apple secrets are present
+# (and not empty, which is how Actions passes a missing secret).
+notarize:
+  macos:
+    - enabled: '{{ if index .Env "MACOS_SIGN_P12" }}true{{ else }}false{{ end }}'
+      ids: [trc, trc-server]
+      sign:
+        certificate: "{{ .Env.MACOS_SIGN_P12 }}"
+        password: "{{ .Env.MACOS_SIGN_PASSWORD }}"
+      notarize:
+        issuer_id: "{{ .Env.MACOS_NOTARY_ISSUER_ID }}"
+        key_id: "{{ .Env.MACOS_NOTARY_KEY_ID }}"
+        key: "{{ .Env.MACOS_NOTARY_KEY }}"
+        wait: true
+        timeout: 20m
+
+homebrew_casks:
+  - name: trc
+    ids: [trc]
+    binaries: [trc]
+    repository:
+      owner: aren55555
+      name: homebrew-tap
+      token: "{{ .Env.PACKAGES_GITHUB_TOKEN }}"
+    directory: Casks
+    homepage: https://github.com/aren55555/token-rack-city
+    description: Reports AI coding-tool token usage to self-hosted leaderboards
+    license: AGPL-3.0-or-later
+    caveats: |
+      Join a leaderboard with the invite URL you were sent:
+        trc join <invite-url>
+    # Remove the login service with the program; keep the identity in
+    # ~/.config/trc, which has no recovery if lost.
+    uninstall:
+      launchctl: [io.github.aren55555.trc]
+      trash: ["~/Library/LaunchAgents/io.github.aren55555.trc.plist"]
+
+scoops:
+  - name: trc
+    ids: [trc]
+    repository:
+      owner: aren55555
+      name: scoop-bucket
+      token: "{{ .Env.PACKAGES_GITHUB_TOKEN }}"
+    directory: bucket
+    homepage: https://github.com/aren55555/token-rack-city
+    description: Reports AI coding-tool token usage to self-hosted leaderboards.
+    license: AGPL-3.0-or-later
+
+winget:
+  - name: trc
+    ids: [trc]
+    package_identifier: aren55555.trc
+    package_name: trc
+    publisher: Aren Patel
+    publisher_url: https://github.com/aren55555
+    author: Aren Patel
+    short_description: Reports AI coding-tool token usage to self-hosted leaderboards.
+    description: |
+      trc reads Claude Code and Codex logs on your machine and reports token
+      counts (never prompts, code or file names) to the token-rack-city
+      leaderboards you join.
+    homepage: https://github.com/aren55555/token-rack-city
+    license: AGPL-3.0-or-later
+    license_url: https://github.com/aren55555/token-rack-city/blob/main/LICENSE
+    release_notes_url: https://github.com/aren55555/token-rack-city/releases/tag/{{ .Tag }}
+    tags: [ai, claude, codex, tokens, leaderboard, cli]
+    path: manifests/a/aren55555/trc/{{ .Version }}
+    repository:
+      owner: aren55555
+      name: winget-pkgs
+      branch: trc-{{ .Version }}
+      token: "{{ .Env.PACKAGES_GITHUB_TOKEN }}"
+      pull_request:
+        enabled: true
+        base:
+          owner: microsoft
+          name: winget-pkgs
+          branch: master
+
+dockers_v2:
+  - id: trc-server
+    ids: [trc-server]
+    dockerfile: packaging/docker/Dockerfile
+    images: [ghcr.io/aren55555/trc-server]
+    tags:
+      - "{{ .Version }}"
+      - '{{ if not .Prerelease }}latest{{ end }}'
+    platforms: [linux/amd64, linux/arm64]
+    labels:
+      org.opencontainers.image.title: trc-server
+      org.opencontainers.image.description: A token-rack-city leaderboard instance
+      org.opencontainers.image.source: https://github.com/aren55555/token-rack-city
+      org.opencontainers.image.licenses: AGPL-3.0-or-later
+      org.opencontainers.image.version: "{{ .Version }}"
+      org.opencontainers.image.revision: "{{ .FullCommit }}"
+
+docker_signs:
+  - artifacts: manifests
+    args:
+      - sign
+      - "${artifact}@${digest}"
+      - --yes
+
+snapshot:
+  version_template: "{{ incpatch .Version }}-snapshot"
+
+changelog:
+  sort: asc
+
+release:
+  footer: |
+    ## Install
+
+    - macOS: `brew install --cask aren55555/tap/trc`
+    - Windows: `winget install aren55555.trc`, or `scoop bucket add aren55555 https://github.com/aren55555/scoop-bucket` then `scoop install trc`, or the `.msi` below
+    - Debian/Ubuntu: `sudo apt install ./trc_$(dpkg --print-architecture).deb`
+    - Fedora/RHEL: `sudo dnf install ./trc_$(uname -m).rpm`
+    - Server: `docker pull ghcr.io/aren55555/trc-server:{{ .Version }}`, or a `trc-server_*` archive
+
+    ## Verify
+
+    `checksums.txt` is signed with Sigstore by this repository's release workflow:
+
+    ```
+    cosign verify-blob checksums.txt --bundle checksums.txt.sigstore.json \
+      --certificate-identity-regexp '^https://github.com/aren55555/token-rack-city/' \
+      --certificate-oidc-issuer https://token.actions.githubusercontent.com
+    sha256sum --ignore-missing -c checksums.txt
+    ```
+
+    Every file also has a GitHub build attestation: `gh attestation verify <file> --repo aren55555/token-rack-city`.

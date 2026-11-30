@@ -73,3 +73,9 @@ func installed(name string) (bool, error) {
 	}
 	return err == nil, err
 }
+
+// stop sends SIGTERM; the daemon then exits successfully, which KeepAlive
+// (SuccessfulExit false) doesn't restart.
+func stop(name string) error { return launchctl("kill", "SIGTERM", domain()+"/"+name) }
+
+func start(name string) error { return launchctl("kickstart", domain()+"/"+name) }
