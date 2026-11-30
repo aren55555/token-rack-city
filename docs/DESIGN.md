@@ -193,9 +193,10 @@ docs/
   Code after 30 days by default).
 - **Budget:** under 15 MB of memory and about 0% CPU when idle.
   `TestDaemonFootprint` enforces it in CI on macOS (physical footprint, as
-  Activity Monitor shows it) and Linux (anonymous resident memory). Measured
-  on macOS: 7.6 MB on the test fixtures, 11.5 MB after scanning a month of
-  real transcripts, and no measurable CPU over 30 idle seconds. The daemon
+  Activity Monitor shows it), Linux (anonymous resident memory) and Windows
+  (private working set). Measured on the test fixtures: 7.3 MB on macOS and
+  2.3 MB on Linux in CI. On macOS, 11.5 MB after scanning a month of
+  real transcripts, with no measurable CPU over 30 idle seconds. The daemon
   loads the usage state only during a scan, returns the memory afterwards,
   and runs on at most two processors (fewer threads, each with a stack).
 - **Locking:** the daemon and `trc` commands that change trc's files take an
@@ -542,7 +543,8 @@ several.
 - **Unit tests:** on macOS, Linux and Windows CI runners, including the
   file-watching code for each OS.
 - **Footprint check:** `TestDaemonFootprint` runs the built daemon and
-  fails if it's over the idle memory and CPU budget (macOS and Linux).
+  fails if it's over the idle memory and CPU budget (macOS, Linux and
+  Windows).
 - **Service managers:** with `TRC_SERVICE_TEST=1` (set in CI),
   `TestRealService` installs a real launchd agent, systemd user unit or
   scheduled task that runs a test helper, checks that it started, and

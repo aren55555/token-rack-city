@@ -88,11 +88,16 @@ func TestDaemonFootprint(t *testing.T) {
 		measure = measureDarwin
 	case "linux":
 		measure = measureLinux
+	case "windows":
+		measure = measureWindows
 	default:
 		t.Skip("no memory measurement on " + runtime.GOOS)
 	}
 	home := fixtureEnv(t)
 	bin := filepath.Join(t.TempDir(), "trc")
+	if runtime.GOOS == "windows" {
+		bin += ".exe"
+	}
 	goTool := "go"
 	if p, err := exec.LookPath(filepath.Join(runtime.GOROOT(), "bin", "go")); err == nil {
 		goTool = p
