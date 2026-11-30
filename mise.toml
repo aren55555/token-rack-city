@@ -28,10 +28,11 @@ buf generate
 """
 
 [tasks.fuzz]
-description = "Fuzz the log parsers and the config parser for 30s each"
+description = "Fuzz the log parsers, the config parser and sign-in links for 30s each"
 dir = "client"
 run = """
 go test ./internal/source/claudecode/ -run '^$' -fuzz=FuzzLine -fuzztime=30s
 go test ./internal/source/codex/ -run '^$' -fuzz=FuzzLine -fuzztime=30s
 go test ./internal/config/ -run '^$' -fuzz=FuzzParse -fuzztime=30s
+cd ../protocol && go test ./signin/ -run '^$' -fuzz=FuzzParse -fuzztime=30s
 """

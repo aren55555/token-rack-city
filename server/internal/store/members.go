@@ -82,6 +82,13 @@ func (s *Store) MemberByKey(keyID string) (*Member, error) {
 
 // Members returns active members ordered by ID.
 func (s *Store) Members() ([]Member, error) {
+	all, err := s.AllMembers()
+	return slices.DeleteFunc(all, func(m Member) bool { return m.Inactive }), err
+}
+
+// AllMembers returns active and inactive members ordered by ID. Inactive
+// members left under the keep policy; their usage still counts.
+func (s *Store) AllMembers() ([]Member, error) {
 	var ms []Member
 	err := s.meta.View(func(tx *bolt.Tx) error {
 		return tx.Bucket(bucketMembers).ForEach(func(_, v []byte) error {
@@ -89,9 +96,7 @@ func (s *Store) Members() ([]Member, error) {
 			if err := jsonUnmarshal(v, &m); err != nil {
 				return err
 			}
-			if !m.Inactive {
-				ms = append(ms, m)
-			}
+			ms = append(ms, m)
 			return nil
 		})
 	})
@@ -214,6 +219,9 @@ func (s *Store) RemoveMember(id string) error {
 		}
 		if m.Owner {
 			return errors.New("the owner can't be removed")
+		}
+		if err := signOut(tx, id); err != nil {
+			return err
 		}
 		if s.cfg.LeavePolicy == KeepInactive {
 			m.Inactive = true

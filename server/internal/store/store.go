@@ -113,7 +113,7 @@ func Init(dir string, cfg Config) error {
 	}
 	defer db.Close()
 	return db.Update(func(tx *bolt.Tx) error {
-		for _, name := range [][]byte{bucketConfig, bucketMembers, bucketKeys, bucketInvites, bucketInviteCodes, bucketDevices} {
+		for _, name := range [][]byte{bucketConfig, bucketMembers, bucketKeys, bucketInvites, bucketInviteCodes, bucketDevices, bucketSessions, bucketPasskeys} {
 			if _, err := tx.CreateBucket(name); err != nil {
 				return err
 			}
@@ -141,6 +141,19 @@ func Open(dir string) (*Store, error) {
 	if err != nil {
 		db.Close()
 		return nil, fmt.Errorf("reading instance settings: %w", err)
+	}
+	// Buckets added after an instance was made.
+	err = db.Update(func(tx *bolt.Tx) error {
+		for _, name := range [][]byte{bucketSessions, bucketPasskeys} {
+			if _, err := tx.CreateBucketIfNotExists(name); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		db.Close()
+		return nil, err
 	}
 	if err := s.removeDownsampled(); err != nil {
 		db.Close()

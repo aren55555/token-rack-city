@@ -34,7 +34,7 @@ was written. Items marked **TBD** are open; see
 | Component | What it is | Dependencies |
 |---|---|---|
 | `trc` | Headless daemon and CLI: onboarding, keys, status, pushing usage | Go standard library, Google's Go modules (`google.golang.org/grpc`, `google.golang.org/protobuf`, `golang.org/x/*`: `crypto/ssh` to import OpenSSH keys, `term` for passphrase prompts, `sys/windows` for file access lists) and `github.com/klauspost/compress` (zstd, for compressed Codex logs) only, enforced by `TestDependencyAllowlist` |
-| `trc-server` | Leaderboard instance: gRPC API, storage, web UI | The above + `go.etcd.io/bbolt`, `github.com/go-webauthn/webauthn`, `golang.org/x/crypto/acme/autocert` |
+| `trc-server` | Leaderboard instance: gRPC API, storage, web UI | The above + `go.etcd.io/bbolt`, `github.com/go-webauthn/webauthn` (and its own dependencies), `golang.org/x/crypto/acme/autocert`; tests also use `github.com/fxamacker/cbor` (already a go-webauthn dependency) for a software passkey |
 | `protocol/` | `.proto` definitions; these files are the protocol spec | protobuf / gRPC |
 
 ### Repository layout
@@ -194,8 +194,8 @@ docs/
 - **Budget:** under 15 MB of memory and about 0% CPU when idle.
   `TestDaemonFootprint` enforces it in CI on macOS (physical footprint, as
   Activity Monitor shows it), Linux (anonymous resident memory) and Windows
-  (private working set). Measured on the test fixtures: 7.3 MB on macOS and
-  2.3 MB on Linux in CI. On macOS, 11.5 MB after scanning a month of
+  (private working set). Measured on the test fixtures in CI: 7.3 MB on
+  macOS, 2.3 MB on Linux and 3.4 MB on Windows. On macOS, 11.5 MB after scanning a month of
   real transcripts, with no measurable CPU over 30 idle seconds. The daemon
   loads the usage state only during a scan, returns the memory afterwards,
   and runs on at most two processors (fewer threads, each with a stack).
@@ -362,6 +362,14 @@ token_type ∈ {input, output, cache_read, cache_write, reasoning}
   seals the identity to it (X25519, HKDF-SHA256, AES-256-GCM, bound to the
   transfer's name). Transfers live in the server's memory for 10 minutes
   and can be sealed once.
+- **Sign-in links** (`protocol/signin`): `trc open` signs a link to the
+  web UI with the member's current key:
+  `<web URL>/signin/link?m=<member>&k=<key ID>&t=<unix>&n=<nonce>&p=<path>&s=<signature>`.
+  The signature covers a context string, the web URL, the member, the key
+  ID, the path to open, the time and a random 16-byte nonce, so a link
+  can't be moved to another instance, member or page. The server accepts a
+  link once, within 5 minutes of its time, signed by the member's current
+  key; paths must stay on the site.
 - **Read API:** TBD (deferred). It will follow AIP-158 pagination and AIP-160
   filtering. Reads are for members only.
 
@@ -406,9 +414,8 @@ trusted authority.
    - The server stores only a hash of each code.
    - `trc admin invite list` and `revoke` manage outstanding invites.
 2. The invitee opens the URL. The page shows who invited them, the privacy
-   promise, and **one install-and-join command for their OS** (brew, winget or
-   apt). The page then waits. (Today's page is plain and shows only the
-   `trc join` command; the rest comes with the web UI and packaging.)
+   promise, and the `trc join` command. (A per-OS install-and-join command,
+   brew, winget or apt, comes with packaging.)
 3. `trc join <url>`:
    1. creates a key if none exists,
    2. shows the instance's name and asks for a display name,
@@ -418,9 +425,11 @@ trusted authority.
    5. installs the background service, unless it's already installed or
       `--no-service` (or `TRC_NO_SERVICE=1`, for packagers and tests) says
       not to. Failing to install only warns.
-   6. opens the browser with a short-lived, single-use enrollment link signed
-      with the key (M5).
-4. The browser registers a **passkey** for that member.
+   6. opens the board in the browser with a sign-in link (see
+      [section 5](#5-protocol)), unless `--no-open` or `TRC_NO_BROWSER=1`
+      says not to, or there's no display (Linux without `DISPLAY` or
+      `WAYLAND_DISPLAY`). Otherwise it suggests `trc open`.
+4. The browser offers to register a **passkey** for that member.
 
 Later sign-ins on the same browser use the passkey alone. A new browser or
 phone gets its passkey through `trc open`. `trc://` deep links are **not in
@@ -461,8 +470,24 @@ v1**; macOS would require a signed, notarized .app bundle.
 
 ### Pricing
 
-The server downloads the [LiteLLM](https://github.com/BerriAI/litellm) model
-catalog daily. It uses it to map model IDs to families and to estimate cost.
+`trc-server` estimates what usage would cost at API prices
+(`server/internal/pricing`), from the [LiteLLM](https://github.com/BerriAI/litellm)
+model catalog.
+
+- **Download:** at startup if the saved copy is over a day old, then daily;
+  failures retry hourly. The prices are saved in `<data>/prices.json`, so a
+  restart without network keeps them. `--prices-url` points elsewhere, or
+  turns downloading off when empty.
+- **Lookup:** model IDs are sent raw, so the server tries the ID as is,
+  without a bracketed variant (`[1m]`) or a date suffix, and with an
+  `anthropic/` or `openai/` prefix.
+- **Cost:** input, output, cache-read and cache-write tokens each at their
+  price. Reasoning tokens cost nothing extra; they're part of output. A
+  model without cache prices bills cached input as input. Views that show
+  a cost name the models it leaves out for lack of a price.
+- **Families:** the web UI groups dated and variant model IDs under one
+  name, e.g. `claude-opus-4-7-20260416` → "Claude Opus 4.7",
+  `gpt-5.1-codex` → "GPT-5.1 Codex". Unfamiliar IDs show as they are.
 
 ### Networking and packaging
 
@@ -481,23 +506,58 @@ catalog daily. It uses it to map model IDs to families and to estimate cost.
 
 ## 7. Web UI
 
-- **Built with** server-rendered `html/template` and SVG charts. Every page
-  works without JavaScript; JS only adds things like tooltips.
+- **Built with** server-rendered `html/template` and SVG charts
+  (`server/internal/web`). Every page works without JavaScript; the one
+  script adds passkeys, which need it, and tells the server the viewer's
+  time zone. Hovering a chart mark shows its value (SVG `<title>`).
 - **Style:** neon "Rack City" arcade. Dark and light modes (light is a
-  "daytime arcade" with darker, saturated accents so contrast holds). Works on
-  mobile. Instances can't customize branding.
+  "daytime arcade" with darker, saturated accents so contrast holds). Works
+  on mobile. Instances can't customize branding. Each mode's eight series
+  colors are validated as a set: lightness band, chroma, colorblind and
+  normal-vision separation of neighbors, and 3:1 contrast on the panel.
 - **Freshness:** pages render fresh data when loaded. There are no live
   updates.
-- **Time windows are rolling:** e.g. 7d means the last 168 hours.
+- **Time windows are rolling:** 24h, 7d, 30d, 90d and 1y, e.g. 7d is the
+  last 168 hours. Charts split a window into buckets (hours, quarter days,
+  days, two days or weeks). Day boundaries, the heatmap and hour of day use
+  the viewer's time zone, from a cookie the script sets (UTC until then);
+  downsampled days stay UTC days.
+- **Metrics:** output (the default), input, cache read, cache write,
+  reasoning, all tokens (input + output + cache, not reasoning again) and
+  estimated API cost.
 - **Views:**
-  - **Leaderboard table:** ranked by a chosen metric and period. The default
-    is **output tokens over 7 days**.
-  - **Member profile:** token distribution by model, 30-day trend, 52-week
-    heatmap, and a per-tool breakdown.
-  - **Head-to-head compare:** overlay two or more members.
-  - **Instance overview:** group totals, model and tool share, and activity by
-    hour of day.
-- **Sign-in:** passkeys (WebAuthn).
+  - **Leaderboard** (`/`): ranked by a chosen metric and period, default
+    output over 7 days, with each member's share of the leader, a trend
+    sparkline, top model and last report. Members who left under the keep
+    policy appear while they have usage in the period. Ticking members
+    opens them in compare.
+  - **Member profile** (`/members/{id}`): a card per metric, the trend over
+    the period, a breakdown by model family, a 52-week heatmap of days, and
+    a table by tool.
+  - **Head-to-head compare** (`/compare?m=…&m=…`): up to 8 members as lines
+    on one axis, plus a table of every metric.
+  - **Instance overview** (`/overview`): group totals, model and tool
+    share, and activity by hour of day.
+  - **Invites** (`/invites`, owner only): create, list and revoke invites,
+    like `trc admin invite`.
+  - **You** (`/account`): your passkeys, and signing out.
+- **Sign-in:** every view needs a member; signed-out visitors see a
+  landing page.
+  - **Links from `trc open`** (see [section 5](#5-protocol)) sign a browser
+    in. If the browser has no passkey for that member, the page offers to
+    add one, or skip.
+  - **Passkeys** (WebAuthn, `github.com/go-webauthn/webauthn`): discoverable
+    credentials, so signing in needs no username; the user handle is the
+    member ID, and no attestation is asked for, since the signed link
+    already proves who is enrolling. Members can remove passkeys on their
+    account page. Passkeys need a domain name: an instance at an IP
+    address signs in with links only.
+  - **Sessions** last 30 days, in an HttpOnly, SameSite=Lax cookie (with
+    the `__Host-` prefix on https). Only a hash of the token is stored.
+    Leaving or being removed deletes a member's sessions and passkeys.
+- **Hardening:** a strict Content Security Policy (scripts, styles and
+  requests from the site only, no framing), cross-site form posts refused
+  (Go's `CrossOriginProtection`), HSTS on https, `no-store` on pages.
 
 ## 8. CLI
 
@@ -507,12 +567,12 @@ command.
 | Command | Purpose | Status |
 |---|---|---|
 | `trc init [--import file]` | Create or import your identity; later also join, install the service and show status | identity only |
-| `trc join <invite-url> [--name] [--backfill]` | Join a board (creates a key if needed) and push. With a board URL and no code, reconnects an existing member's new device | done |
+| `trc join <invite-url> [--name] [--backfill] [--no-service] [--no-open]` | Join a board (creates a key if needed), push, install the service and open the board. With a board URL and no code, reconnects an existing member's new device | done |
 | `trc push [--board]` | Send changed hours to every board | done |
 | `trc status` | Your identity, boards and their last push, and collected usage | done |
 | `trc members` | A board's members and when each last reported | done |
 | `trc leave [--board]` | Leave a board | done |
-| `trc open [me \| compare <member>…]` | Open the board in your browser and print the URL; enrolls a passkey on a new browser | M5 |
+| `trc open [me \| compare <member>…] [--print]` | Open the board in your browser, signed in (or print the one-time link); a browser without a passkey offers to add one | done |
 | `trc key show \| rotate \| export \| import \| send \| receive` | Key management and moving keys between machines; `rotate` tells every board | done |
 | `trc service install \| uninstall \| status` | Run the daemon from login: launchd agent (macOS), systemd user unit (Linux), scheduled task at logon (Windows) | done |
 | `trc daemon [--log file]` | Watch, scan and push in the foreground | done |
@@ -550,9 +610,14 @@ several.
   scheduled task that runs a test helper, checks that it started, and
   removes it.
 - **End-to-end:** a real `trc-server` with several `trc` clients covering
-  join, push, rotation, transfer through a leaderboard, and checking the
-  board's output.
-- **Fuzzing:** transcript parsers, the TOML parser, and signature
+  join, push, rotation, transfer through a leaderboard, the daemon, and
+  signing in to the web UI with `trc open`.
+- **Web UI:** handler tests sign in with links, render every view with
+  stored usage, check escaping and cross-site form posts, and register
+  and use a passkey with a software authenticator (P-256, "none"
+  attestation). `TestDemo` (with `TRC_WEB_DEMO=host:port`) serves a board
+  of made-up usage for looking at the pages.
+- **Fuzzing:** transcript parsers, the TOML parser, sign-in links, and signature
   verification.
 
 ## 11. Contributing and license

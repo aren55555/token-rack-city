@@ -9,9 +9,9 @@ many as you like. Each leaderboard (`trc-server`) is its own private group,
 hosted by whoever runs it, with a web UI for comparing usage by model, by tool,
 and over time.
 
-> **Status:** early development. You can run a board and join it, and
-> `trc` reports your usage in the background from login. The web
-> leaderboard and packages aren't built yet. See
+> **Status:** early development. You can run a board, join it, and see it
+> in the web UI (`trc open`), and `trc` reports your usage in the background
+> from login. Packages aren't built yet. See
 > [docs/DESIGN.md](docs/DESIGN.md) for the full design and open questions.
 
 ## How it works
@@ -91,7 +91,8 @@ cd client && go run ./cmd/trc status    # your collected usage
 `trc daemon` runs the background reporter in the foreground; `trc service
 install | uninstall | status` manages it as a login service. Joining a
 board installs the service; pass `--no-service` (or set
-`TRC_NO_SERVICE=1`) when trying things out.
+`TRC_NO_SERVICE=1`) when trying things out. `trc open` opens the board in
+your browser, signed in; `--print` prints the one-time link instead.
 
 The repo is a Go workspace of three modules: `client/` (`trc`), `server/`
 (`trc-server`) and `protocol/` (`.proto` files, generated code, and the
@@ -104,14 +105,21 @@ identity. To try a board locally:
 
 ```console
 cd server && go run ./cmd/trc-server init --data /tmp/board --name Test \
-    --url http://127.0.0.1:8080 --disk-budget 50MB
+    --url http://localhost:8080 --disk-budget 50MB
 go run ./cmd/trc-server run --data /tmp/board &
 cd ../client && TRC_HOME=/tmp/trc go run ./cmd/trc join --no-service <owner invite URL>
 ```
 
+Use `localhost` rather than `127.0.0.1`: passkeys need a name, not an
+address. To look at the web UI with a year of made-up usage:
+
+```console
+cd server && TRC_WEB_DEMO=localhost:8099 go test -run TestDemo -timeout 0 ./internal/web
+```
+
 `server/cmd/trc-server/e2e_test.go` does the same with several machines:
 joining, inviting, moving a key, rotating it, the daemon pushing new usage,
-and leaving.
+signing in to the web UI, and leaving.
 
 To share a log sample for a parser bug, run `trc debug scrub <file>`. It keeps
 only the fields trc reads (types, timestamps, IDs, models and token counts) and

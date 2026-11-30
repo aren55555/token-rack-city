@@ -1,0 +1,35 @@
+{{define "content"}}
+<section class="panel">
+  <h1>{{.Body.Member.DisplayName}}{{if .Body.You}} <span class="tag">you</span>{{end}}{{if .Body.Member.Owner}} <span class="tag">owner</span>{{end}}{{if .Body.Member.Inactive}} <span class="tag">left</span>{{end}}</h1>
+  <p class="meta">Joined {{.Body.Joined}} · {{.Body.Devices}} device{{if ne .Body.Devices 1}}s{{end}} · last report {{.Body.LastReport}}{{if not .Body.You}} · <a href="{{.Body.Compare}}">Compare with you</a>{{end}}</p>
+</section>
+<section class="controls">{{template "tabs" .Body.Periods}}</section>
+<section class="cards">
+  {{range .Body.Cards}}<a class="card{{if .Active}} active{{end}}" href="{{.URL}}"><span class="label">{{.Label}}</span><span class="value">{{.Value}}</span></a>{{end}}
+</section>
+{{template "unpriced" .Body.Unpriced}}
+<div class="grid2">
+  <section class="panel">
+    <h2>{{.Body.Metric.Label}} over {{.Body.Period.Long}}</h2>
+    {{if .Body.Trend.Empty}}<p class="empty">No usage in this period.</p>{{else}}{{template "columns" .Body.Trend}}{{end}}
+  </section>
+  <section class="panel">
+    <h2>By model</h2>
+    {{template "shares" .Body.Models}}
+  </section>
+</div>
+<section class="panel">
+  <h2>{{.Body.Metric.Label}}, the last 52 weeks</h2>
+  <div class="scroll">{{template "heatmap" .Body.Heatmap}}</div>
+  <p class="legend"><span>Less</span><svg viewBox="0 0 70 11" aria-hidden="true"><rect class="l0" x="0" width="11" height="11" rx="2"/><rect class="l1" x="14" width="11" height="11" rx="2"/><rect class="l2" x="28" width="11" height="11" rx="2"/><rect class="l3" x="42" width="11" height="11" rx="2"/><rect class="l4" x="56" width="11" height="11" rx="2"/></svg><span>More</span> <span class="note">Days in {{.Body.TZ}}.</span></p>
+</section>
+<section class="panel">
+  <h2>By tool, {{.Body.Period.Long}}</h2>
+  <div class="scroll">
+  <table class="data">
+    <thead><tr><th scope="col">Tool</th>{{range .Body.Headers}}<th scope="col" class="num">{{.Label}}</th>{{end}}</tr></thead>
+    <tbody>{{range .Body.Tools}}<tr><th scope="row">{{.Tool}}</th>{{range .Values}}<td class="num">{{.}}</td>{{end}}</tr>{{else}}<tr><td class="empty" colspan="8">No usage in this period.</td></tr>{{end}}</tbody>
+  </table>
+  </div>
+</section>
+{{end}}

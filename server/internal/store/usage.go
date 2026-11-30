@@ -207,16 +207,26 @@ type TotalKey struct {
 	Type                trcv1.TokenType
 }
 
-// Totals sums every device's usage in [from, to). Hours count while they're
-// kept at hourly detail; downsampled days count whole if they start in the
-// range.
-func (s *Store) Totals(from, to time.Time) (map[TotalKey]int64, error) {
+// Point is one count from Scan.
+type Point struct {
+	Member, Tool, Model string
+	Type                trcv1.TokenType
+	// Time is the hour, or for downsampled data the day (UTC midnight).
+	Time  time.Time
+	Daily bool
+	Count int64
+}
+
+// Scan calls fn for every count in [from, to), one call per device, hour
+// (or day), tool, model and token type. Hours count while
+// they're kept at hourly detail; downsampled days count whole if they
+// start in the range.
+func (s *Store) Scan(from, to time.Time, fn func(Point)) error {
 	s.dataMu.Lock()
 	defer s.dataMu.Unlock()
-	out := map[TotalKey]int64{}
 	days, err := s.periods("hourly", dayLayout)
 	if err != nil {
-		return nil, err
+		return err
 	}
 	for _, day := range days {
 		if !day.Before(to) || !day.Add(24*time.Hour).After(from) {
@@ -233,22 +243,23 @@ func (s *Store) Totals(from, to time.Time) (map[TotalKey]int64, error) {
 				if err := proto.Unmarshal(v, &r); err != nil {
 					return err
 				}
-				if h := record.Hour(&r); h.Before(from) || !h.Before(to) {
+				h := record.Hour(&r)
+				if h.Before(from) || !h.Before(to) {
 					return nil
 				}
 				for _, c := range r.GetCounts() {
-					out[TotalKey{member, c.GetTool(), c.GetModel(), c.GetTokenType()}] += c.GetCount()
+					fn(Point{Member: member, Tool: c.GetTool(), Model: c.GetModel(), Type: c.GetTokenType(), Time: h, Count: c.GetCount()})
 				}
 				return nil
 			})
 		})
 		if err != nil {
-			return nil, err
+			return err
 		}
 	}
 	months, err := s.periods("daily", monthLayout)
 	if err != nil {
-		return nil, err
+		return err
 	}
 	for _, month := range months {
 		if !month.Before(to) || !month.AddDate(0, 1, 0).After(from) {
@@ -267,13 +278,23 @@ func (s *Store) Totals(from, to time.Time) (map[TotalKey]int64, error) {
 				if dk.day.Before(from) || !dk.day.Before(to) {
 					return nil
 				}
-				out[TotalKey{dk.member, dk.tool, dk.model, dk.typ}] += int64(binary.BigEndian.Uint64(v))
+				fn(Point{Member: dk.member, Tool: dk.tool, Model: dk.model, Type: dk.typ, Time: dk.day, Daily: true, Count: int64(binary.BigEndian.Uint64(v))})
 				return nil
 			})
 		})
 		if err != nil {
-			return nil, err
+			return err
 		}
+	}
+	return nil
+}
+
+// Totals sums every device's usage in [from, to), as Scan counts it.
+func (s *Store) Totals(from, to time.Time) (map[TotalKey]int64, error) {
+	out := map[TotalKey]int64{}
+	err := s.Scan(from, to, func(p Point) { out[TotalKey{p.Member, p.Tool, p.Model, p.Type}] += p.Count })
+	if err != nil {
+		return nil, err
 	}
 	return out, nil
 }

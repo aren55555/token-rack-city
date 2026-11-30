@@ -1,0 +1,33 @@
+{{define "content"}}
+<section class="controls">
+  {{template "tabs" .Body.Metrics}}
+  {{template "tabs" .Body.Periods}}
+</section>
+<section class="panel">
+  <h1>{{.Body.Metric.Label}} over {{.Body.Period.Long}}</h1>
+  <ul class="legend-list">
+    {{range .Body.Chart.Series}}<li><svg viewBox="0 0 16 4" aria-hidden="true" class="{{.Class}}"><line class="key" x1="0" x2="16" y1="2" y2="2"/></svg> {{.Name}} <span class="num">{{.Total}}</span></li>{{end}}
+  </ul>
+  {{template "lines" .Body.Chart}}
+  <p class="note">Hover a point for its value. Times in {{.Body.TZ}}.</p>
+</section>
+<section class="panel">
+  <h2>Totals, {{.Body.Period.Long}}</h2>
+  <div class="scroll">
+  <table class="data">
+    <thead><tr><th scope="col"></th>{{range .Body.Names}}<th scope="col" class="num">{{.}}</th>{{end}}</tr></thead>
+    <tbody>{{range .Body.Table}}{{$best := .Best}}<tr><th scope="row">{{.Metric.Label}}</th>{{range $i, $v := .Values}}<td class="num{{if eq $i $best}} best{{end}}">{{$v}}</td>{{end}}</tr>{{end}}</tbody>
+  </table>
+  </div>
+  {{template "unpriced" .Body.Unpriced}}
+</section>
+<section class="panel">
+  <h2>Who to compare</h2>
+  <form action="/compare" method="get" class="picks">
+    <input type="hidden" name="metric" value="{{.Body.Metric.Key}}">
+    <input type="hidden" name="period" value="{{.Body.Period.Key}}">
+    {{range .Body.Picks}}<label><input type="checkbox" name="m" value="{{.ID}}"{{if .Checked}} checked{{end}}> {{.Name}}</label>{{end}}
+    <p class="actions"><button class="button small" type="submit">Compare</button> <span class="note">Up to {{.Body.Max}}.</span></p>
+  </form>
+</section>
+{{end}}

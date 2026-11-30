@@ -1,0 +1,18 @@
+{{define "content"}}
+<section class="panel narrow">
+  <h1>Add a passkey?</h1>
+  <p>You're signed in. With a passkey this browser (or your phone, or your
+  password manager) can sign in again without <code>trc</code>.</p>
+  {{if .Body.Passkeys}}
+  <p class="actions">
+    <button class="button" type="button" id="passkey-add" data-next="{{.Body.Next}}">Add a passkey</button>
+    <a href="{{.Body.Next}}">Not now</a>
+  </p>
+  <p class="error" id="passkey-error" role="alert" hidden></p>
+  <noscript><p class="note">Passkeys need JavaScript.</p></noscript>
+  {{else}}
+  <p class="note">This board's address can't have passkeys.</p>
+  <p><a href="{{.Body.Next}}">Continue</a></p>
+  {{end}}
+</section>
+{{end}}

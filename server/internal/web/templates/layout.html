@@ -1,25 +1,84 @@
-{{define "head"}}<!DOCTYPE html>
+{{define "layout"}}<!DOCTYPE html>
 <html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex">
-<title>{{.Instance}} · token-rack-city</title>
-<style>
-  :root { color-scheme: light dark; font-family: system-ui, sans-serif; }
-  body { max-width: 40rem; margin: 3rem auto; padding: 0 1rem; line-height: 1.5; }
-  code, pre { font-family: ui-monospace, monospace; }
-  pre { padding: 1rem; border: 1px solid #8884; border-radius: .5rem; overflow-x: auto; }
-  footer { margin-top: 3rem; font-size: .8rem; opacity: .7; }
-</style>
+<meta name="color-scheme" content="dark light">
+<title>{{with .Body.Title}}{{.}} · {{end}}{{.Instance}}</title>
+<link rel="stylesheet" href="{{static "style.css"}}">
+<script src="{{static "app.js"}}" defer></script>
 </head>
-<body>
-{{end}}
-{{define "foot"}}
+<body{{with .Body.TZ}} data-tz="{{.}}"{{end}}>
+<header class="top">
+  <a class="brand" href="/">
+    <span class="kicker">token&middot;rack&middot;city</span>
+    <span class="marquee">{{.Instance}}</span>
+  </a>
+  {{if .Me}}
+  <nav aria-label="Views">
+    <a href="/"{{if eq .Nav "board"}} aria-current="page"{{end}}>Leaderboard</a>
+    <a href="/overview"{{if eq .Nav "overview"}} aria-current="page"{{end}}>Overview</a>
+    <a href="/compare"{{if eq .Nav "compare"}} aria-current="page"{{end}}>Compare</a>
+    {{if .Me.Owner}}<a href="/invites"{{if eq .Nav "invites"}} aria-current="page"{{end}}>Invites</a>{{end}}
+    <a href="/account"{{if eq .Nav "account"}} aria-current="page"{{end}}>{{.Me.DisplayName}}</a>
+  </nav>
+  {{end}}
+</header>
+<main>
+{{template "content" .}}
+</main>
 <footer>
+  <p>Members share token counts only: tool, model, token type and hour. Never prompts, code or file names.</p>
   <p>{{.Attribution}}</p>
   <p>{{.Version}}</p>
 </footer>
 </body>
 </html>
+{{end}}
+
+{{define "tabs"}}<div class="tabs">{{range .}}<a href="{{.URL}}"{{if .Active}} aria-current="true"{{end}}>{{.Label}}</a>{{end}}</div>{{end}}
+
+{{define "unpriced"}}{{with .}}<p class="note">Cost leaves out models without a known price: {{range $i, $m := .}}{{if $i}}, {{end}}{{$m}}{{end}}.</p>{{end}}{{end}}
+
+{{define "columns"}}
+<svg class="chart" width="{{.W}}" height="{{.H}}" viewBox="0 0 {{.W}} {{.H}}" role="img">
+  {{range .Grid}}<line class="grid" x1="{{$.Left}}" x2="{{$.Right}}" y1="{{.Y}}" y2="{{.Y}}"/><text class="tick" x="{{$.Left}}" y="{{.Y}}" dx="-6" dy="4" text-anchor="end">{{.Label}}</text>{{end}}
+  <line class="axis" x1="{{.Left}}" x2="{{.Right}}" y1="{{.Bottom}}" y2="{{.Bottom}}"/>
+  {{range .Columns}}<path class="col" d="{{.Path}}"><title>{{.Title}}</title></path>{{end}}
+  {{range .XLabels}}<text class="tick" x="{{.X}}" y="{{$.H}}" dy="-6" text-anchor="{{.Anchor}}">{{.Label}}</text>{{end}}
+</svg>
+{{end}}
+
+{{define "lines"}}
+<svg class="chart" width="{{.W}}" height="{{.H}}" viewBox="0 0 {{.W}} {{.H}}" role="img">
+  {{range .Grid}}<line class="grid" x1="{{$.Left}}" x2="{{$.Right}}" y1="{{.Y}}" y2="{{.Y}}"/><text class="tick" x="{{$.Left}}" y="{{.Y}}" dx="-6" dy="4" text-anchor="end">{{.Label}}</text>{{end}}
+  <line class="axis" x1="{{.Left}}" x2="{{.Right}}" y1="{{.Bottom}}" y2="{{.Bottom}}"/>
+  {{range .Series}}<g class="{{.Class}}">
+    <polyline class="line" points="{{.Points}}"/>
+    {{range .Dots}}<circle class="hit" cx="{{.X}}" cy="{{.Y}}" r="7"><title>{{.Title}}</title></circle>{{end}}
+    <circle class="end" cx="{{.EndX}}" cy="{{.EndY}}" r="4"/>
+  </g>{{end}}
+  {{range .XLabels}}<text class="tick" x="{{.X}}" y="{{$.H}}" dy="-6" text-anchor="{{.Anchor}}">{{.Label}}</text>{{end}}
+</svg>
+{{end}}
+
+{{define "spark"}}<svg class="spark" viewBox="0 0 120 28" aria-hidden="true"><path class="wash" d="{{.Area}}"/><polyline points="{{.Points}}"/><circle cx="{{.EndX}}" cy="{{.EndY}}" r="2.5"/></svg>{{end}}
+
+{{define "shares"}}
+<table class="shares">
+  {{range .}}<tr>
+    <th scope="row">{{.Name}}</th>
+    <td class="barcell"><svg viewBox="0 0 100 10" preserveAspectRatio="none" aria-hidden="true"><rect class="track" x="0" y="0" width="100" height="10" rx="2"/><rect class="fill" x="0" y="0" width="{{mul .Bar 100}}" height="10" rx="2"/></svg></td>
+    <td class="num">{{pct .Frac}}</td>
+  </tr>{{else}}<tr><td class="empty">No usage in this period.</td></tr>{{end}}
+</table>
+{{end}}
+
+{{define "heatmap"}}
+<svg class="heatmap" width="{{.W}}" height="{{.H}}" viewBox="0 0 {{.W}} {{.H}}" role="img">
+  {{range .Months}}<text class="tick" x="{{.X}}" y="10">{{.Label}}</text>{{end}}
+  {{range .Days}}<text class="tick" x="0" y="{{.Y}}">{{.Label}}</text>{{end}}
+  {{range .Cells}}<rect class="l{{.Level}}" x="{{.X}}" y="{{.Y}}" width="11" height="11" rx="2"><title>{{.Title}}</title></rect>{{end}}
+</svg>
 {{end}}

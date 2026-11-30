@@ -1,0 +1,17 @@
+{{define "content"}}
+<section class="panel narrow">
+  <h1>Sign in</h1>
+  {{if .Body.Passkeys}}
+  <p>Use the passkey you added on this device.</p>
+  <p><button class="button" type="button" id="passkey-signin" data-next="{{.Body.Next}}">Sign in with a passkey</button></p>
+  <p class="error" id="passkey-error" role="alert" hidden></p>
+  <noscript><p class="note">Passkeys need JavaScript.</p></noscript>
+  {{end}}
+  <h2>No passkey here?</h2>
+  <p>On a computer where you use <code>trc</code>, run:</p>
+  <pre class="command">trc open</pre>
+  <p>It opens this board signed in, and offers to add a passkey to that
+  browser. To sign in on a phone, add a passkey on your computer and choose
+  your phone or password manager when asked where to save it.</p>
+</section>
+{{end}}

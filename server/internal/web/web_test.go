@@ -5,7 +5,6 @@ package web
 
 import (
 	"encoding/json"
-	"io"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
@@ -36,7 +35,7 @@ func handler(t *testing.T) (*Handler, string) {
 		t.Fatal(err)
 	}
 	return &Handler{Store: st, Discovery: discovery.Document{GRPCTarget: "board.example:7443", TLS: true},
-		Log: slog.New(slog.NewTextHandler(io.Discard, nil)), Now: time.Now}, code
+		Log: slog.New(slog.NewTextHandler(testLog{t}, nil)), Now: time.Now}, code
 }
 
 func get(t *testing.T, h http.Handler, path string) (int, string) {
@@ -86,4 +85,13 @@ func TestUnknownPath(t *testing.T) {
 	if code, _ := get(t, h, "/nope"); code != 404 {
 		t.Errorf("unknown path = %d", code)
 	}
+}
+
+// testLog sends the handler's log to the test's.
+type testLog struct{ t *testing.T }
+
+func (l testLog) Write(b []byte) (int, error) {
+	l.t.Helper()
+	l.t.Log(strings.TrimSpace(string(b)))
+	return len(b), nil
 }

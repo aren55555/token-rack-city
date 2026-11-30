@@ -23,6 +23,7 @@ import (
 	"strings"
 	"syscall"
 	"time"
+	_ "time/tzdata" // viewers' time zones, even where the system has no zone database
 
 	"golang.org/x/crypto/acme/autocert"
 	"google.golang.org/grpc"
@@ -31,6 +32,7 @@ import (
 	"github.com/aren55555/token-rack-city/protocol/discovery"
 	"github.com/aren55555/token-rack-city/server/internal/api"
 	"github.com/aren55555/token-rack-city/server/internal/buildinfo"
+	"github.com/aren55555/token-rack-city/server/internal/pricing"
 	"github.com/aren55555/token-rack-city/server/internal/store"
 	"github.com/aren55555/token-rack-city/server/internal/web"
 )
@@ -167,6 +169,7 @@ func cmdRun(ctx context.Context, args []string, stderr io.Writer) error {
 	tlsCert := fs.String("tls-cert", "", "TLS certificate `file`; without it, https instances get certificates from Let's Encrypt")
 	tlsKey := fs.String("tls-key", "", "TLS private key `file`")
 	httpListen := fs.String("http-listen", "", "also serve plain HTTP here, e.g. :80, to redirect to https and answer ACME HTTP challenges")
+	pricesURL := fs.String("prices-url", pricing.DefaultURL, "LiteLLM model catalog to download daily for cost estimates; empty to never download")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
@@ -237,7 +240,12 @@ func cmdRun(ctx context.Context, args []string, stderr io.Writer) error {
 		}()
 		extra = append(extra, srv.Shutdown)
 	}
-	err = serve(ctx, st, log, webLis, grpcLis, tlsConfig, discovery.Document{GRPCTarget: *grpcAdvertise, TLS: secure})
+	prices := &pricing.Catalog{URL: *pricesURL, Cache: filepath.Join(*data, "prices.json"), Log: log}
+	if err := prices.Load(); err != nil {
+		log.Warn("reading saved model prices", "err", err)
+	}
+	go prices.Run(ctx)
+	err = serve(ctx, st, prices, log, webLis, grpcLis, tlsConfig, discovery.Document{GRPCTarget: *grpcAdvertise, TLS: secure})
 	for _, stop := range extra {
 		stop(context.Background())
 	}
@@ -246,7 +254,7 @@ func cmdRun(ctx context.Context, args []string, stderr io.Writer) error {
 
 // serve runs the web and gRPC servers on the given listeners until ctx is
 // done.
-func serve(ctx context.Context, st *store.Store, log *slog.Logger, webLis, grpcLis net.Listener, tlsConfig *tls.Config, disc discovery.Document) error {
+func serve(ctx context.Context, st *store.Store, prices *pricing.Catalog, log *slog.Logger, webLis, grpcLis net.Listener, tlsConfig *tls.Config, disc discovery.Document) error {
 	var opts []grpc.ServerOption
 	if tlsConfig != nil {
 		gt := tlsConfig.Clone()
@@ -255,7 +263,7 @@ func serve(ctx context.Context, st *store.Store, log *slog.Logger, webLis, grpcL
 		webLis = tls.NewListener(webLis, tlsConfig)
 	}
 	g := api.New(st, log).Register(opts...)
-	h := &web.Handler{Store: st, Discovery: disc, Log: log, Now: time.Now}
+	h := &web.Handler{Store: st, Discovery: disc, Prices: prices, Log: log, Now: time.Now}
 	httpSrv := &http.Server{Handler: h, ReadHeaderTimeout: 10 * time.Second}
 
 	errs := make(chan error, 2)

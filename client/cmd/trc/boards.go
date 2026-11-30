@@ -117,6 +117,7 @@ func cmdJoin(ctx context.Context, args []string, stdin io.Reader, stdout, stderr
 	backfill := fs.Bool("backfill", false, "also report usage from before this device joined, even if your identity already reported from another device")
 	noPush := fs.Bool("no-push", false, "don't push usage right after joining")
 	noService := fs.Bool("no-service", false, "don't install the background service (also: TRC_NO_SERVICE=1)")
+	noOpen := fs.Bool("no-open", false, "don't open the board in a browser afterwards (also: TRC_NO_BROWSER=1)")
 	fs.Usage = func() {
 		fmt.Fprintln(stderr, "usage: trc join [flags] <invite-url>\n\nJoins a board with an invite URL. On a second device, the board's URL is enough.")
 		fs.PrintDefaults()
@@ -161,6 +162,14 @@ func cmdJoin(ctx context.Context, args []string, stdin io.Reader, stdout, stderr
 		}
 	}
 	ensureService(stdout, stderr, *noService)
+	if !*noOpen && canOpenBrowser() {
+		fmt.Fprintln(stdout)
+		if err := openBoard(stdout, b, id, "/", false); err != nil {
+			fmt.Fprintf(stderr, "warning: couldn't open the board: %v\n", err)
+		}
+	} else {
+		fmt.Fprintf(stdout, "\nSee the board with \"trc open\".\n")
+	}
 	return nil
 }
 
@@ -666,7 +675,19 @@ func cmdRemove(ctx context.Context, args []string, stdout, stderr io.Writer) err
 	if err != nil {
 		return rpcError(b.Name, err)
 	}
-	who := fs.Arg(0)
+	m, err := findMember(members, fs.Arg(0))
+	if err != nil {
+		return err
+	}
+	if _, err := c.Member.DeleteMember(ctx, &trcv1.DeleteMemberRequest{Name: m.GetName()}); err != nil {
+		return rpcError(b.Name, err)
+	}
+	fmt.Fprintf(stdout, "Removed %s.\n", m.GetDisplayName())
+	return nil
+}
+
+// findMember finds a member by display name (ignoring case) or member ID.
+func findMember(members []*trcv1.Member, who string) (*trcv1.Member, error) {
 	var match []*trcv1.Member
 	for _, m := range members {
 		if strings.TrimPrefix(m.GetName(), "members/") == who || m.GetName() == who || strings.EqualFold(m.GetDisplayName(), who) {
@@ -675,16 +696,11 @@ func cmdRemove(ctx context.Context, args []string, stdout, stderr io.Writer) err
 	}
 	switch len(match) {
 	case 0:
-		return fmt.Errorf("no member %q; see \"trc members\"", who)
+		return nil, fmt.Errorf("no member %q; see \"trc members\"", who)
 	case 1:
-	default:
-		return fmt.Errorf("several members are called %q; use the member ID from \"trc members\"", who)
+		return match[0], nil
 	}
-	if _, err := c.Member.DeleteMember(ctx, &trcv1.DeleteMemberRequest{Name: match[0].GetName()}); err != nil {
-		return rpcError(b.Name, err)
-	}
-	fmt.Fprintf(stdout, "Removed %s.\n", match[0].GetDisplayName())
-	return nil
+	return nil, fmt.Errorf("several members are called %q; use the member ID from \"trc members\"", who)
 }
 
 // parseInterspersed parses flags that may come after positional

@@ -368,3 +368,97 @@ func TestDailyKeyRoundTrip(t *testing.T) {
 		t.Errorf("round trip = %+v, %v", got, err)
 	}
 }
+
+func TestSessions(t *testing.T) {
+	s, _ := open(t, DeleteData)
+	m := join(t, s, false)
+	token, err := s.CreateSession(m.ID, time.Hour, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if ss, err := s.Session(token, now.Add(time.Minute)); err != nil || ss.Member != m.ID {
+		t.Fatalf("Session = %+v, %v", ss, err)
+	}
+	if _, err := s.Session(token, now.Add(time.Hour)); !errors.Is(err, ErrNotFound) {
+		t.Errorf("expired session: %v", err)
+	}
+	if _, err := s.Session("nope", now); !errors.Is(err, ErrNotFound) {
+		t.Errorf("unknown session: %v", err)
+	}
+	if err := s.DeleteSession(token); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Session(token, now); !errors.Is(err, ErrNotFound) {
+		t.Errorf("deleted session: %v", err)
+	}
+}
+
+func TestPasskeysAndRemoval(t *testing.T) {
+	for _, policy := range []LeavePolicy{DeleteData, KeepInactive} {
+		s, _ := open(t, policy)
+		join(t, s, true)
+		m := join(t, s, false)
+		other := join(t, s, false)
+		for i, who := range []string{m.ID, m.ID, other.ID} {
+			if err := s.PutPasskey(Passkey{ID: []byte{byte(i)}, Member: who, CreateTime: now.Add(time.Duration(i) * time.Minute)}); err != nil {
+				t.Fatal(err)
+			}
+		}
+		ps, err := s.Passkeys(m.ID)
+		if err != nil || len(ps) != 2 || ps[0].ID[0] != 0 {
+			t.Fatalf("Passkeys = %+v, %v", ps, err)
+		}
+		if err := s.DeletePasskey(m.ID, []byte{2}); !errors.Is(err, ErrNotFound) {
+			t.Errorf("deleted another member's passkey: %v", err)
+		}
+		token, _ := s.CreateSession(m.ID, time.Hour, now)
+		keep, _ := s.CreateSession(other.ID, time.Hour, now)
+
+		if err := s.RemoveMember(m.ID); err != nil {
+			t.Fatal(err)
+		}
+		if ps, _ := s.Passkeys(m.ID); len(ps) != 0 {
+			t.Errorf("%s: removed member keeps passkeys", policy)
+		}
+		if _, err := s.Session(token, now); !errors.Is(err, ErrNotFound) {
+			t.Errorf("%s: removed member stays signed in", policy)
+		}
+		if _, err := s.Session(keep, now); err != nil {
+			t.Errorf("%s: another member was signed out", policy)
+		}
+		if p, err := s.Passkey([]byte{2}); err != nil || p.Member != other.ID {
+			t.Errorf("%s: another member's passkey: %v", policy, err)
+		}
+		all, _ := s.AllMembers()
+		active, _ := s.Members()
+		if want := map[LeavePolicy]int{DeleteData: 2, KeepInactive: 3}[policy]; len(all) != want || len(active) != 2 {
+			t.Errorf("%s: %d members, %d active", policy, len(all), len(active))
+		}
+	}
+}
+
+func TestScan(t *testing.T) {
+	s, _ := open(t, DeleteData)
+	m := join(t, s, false)
+	h := now.Truncate(time.Hour)
+	if _, err := s.Report(m.ID, "d1", []*trcv1.HourRecord{rec(h, 1, 2), rec(h.Add(-time.Hour), 3)}, now); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Report(m.ID, "d2", []*trcv1.HourRecord{rec(h, 10)}, now); err != nil {
+		t.Fatal(err)
+	}
+	var got []Point
+	if err := s.Scan(h, h.Add(time.Hour), func(p Point) { got = append(got, p) }); err != nil {
+		t.Fatal(err)
+	}
+	var sum int64
+	for _, p := range got {
+		if !p.Time.Equal(h) || p.Daily || p.Member != m.ID {
+			t.Errorf("point %+v", p)
+		}
+		sum += p.Count
+	}
+	if len(got) != 3 || sum != 13 {
+		t.Errorf("scan = %+v", got)
+	}
+}

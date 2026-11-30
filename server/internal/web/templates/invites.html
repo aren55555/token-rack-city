@@ -1,0 +1,27 @@
+{{define "content"}}
+<section class="panel narrow">
+  <h1>Invites</h1>
+  {{with .Body.NewURL}}
+  <div class="new-invite" role="status">
+    <p>Send this to the person you're inviting. It's shown only once.</p>
+    <pre class="command">{{.}}</pre>
+  </div>
+  {{end}}
+  {{with .Body.Error}}<p class="error" role="alert">{{.}}</p>{{end}}
+  <form method="post" action="/invites" class="inline-form">
+    <label>Uses <input type="number" name="uses" value="1" min="1" max="{{.Body.MaxUses}}"></label>
+    <label>Expires in <input type="number" name="days" value="7" min="1" max="{{.Body.MaxDays}}"> days</label>
+    <button class="button small" type="submit">Create invite</button>
+  </form>
+  <h2>Outstanding</h2>
+  <table class="data">
+    <thead><tr><th scope="col">Invite</th><th scope="col">Used</th><th scope="col">Expires</th><th scope="col"></th></tr></thead>
+    <tbody>
+    {{range .Body.Invites}}<tr><td><code>{{.ID}}</code></td><td>{{.Uses}}</td><td>{{.Expires}}</td>
+      <td><form method="post" action="/invites/{{.ID}}/delete"><button class="link" type="submit">Revoke</button></form></td></tr>
+    {{else}}<tr><td class="empty" colspan="4">None.</td></tr>{{end}}
+    </tbody>
+  </table>
+  <p class="note">Codes are stored only as hashes, so an invite's URL can't be shown again. <code>trc admin invite</code> does the same from the terminal.</p>
+</section>
+{{end}}

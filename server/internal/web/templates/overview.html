@@ -1,0 +1,26 @@
+{{define "content"}}
+<section class="controls">{{template "tabs" .Body.Periods}}</section>
+<section class="panel">
+  <h1>The board in {{.Body.Period.Long}}</h1>
+  <p class="meta">{{.Body.Active}} of {{.Body.Members}} members active.{{with .Body.PricesFetched}} API prices from LiteLLM, updated {{.}}.{{end}}</p>
+</section>
+<section class="cards">
+  {{range .Body.Cards}}<a class="card{{if .Active}} active{{end}}" href="{{.URL}}"><span class="label">{{.Label}}</span><span class="value">{{.Value}}</span></a>{{end}}
+</section>
+{{template "unpriced" .Body.Unpriced}}
+<div class="grid2">
+  <section class="panel">
+    <h2>{{.Body.Metric.Label}} by model</h2>
+    {{template "shares" .Body.Models}}
+  </section>
+  <section class="panel">
+    <h2>{{.Body.Metric.Label}} by tool</h2>
+    {{template "shares" .Body.Tools}}
+  </section>
+</div>
+<section class="panel">
+  <h2>{{.Body.Metric.Label}} by hour of day</h2>
+  {{if .Body.Hours.Empty}}<p class="empty">No hourly data in this period.</p>{{else}}{{template "columns" .Body.Hours}}{{end}}
+  <p class="note">Hours in {{.Body.TZ}}.</p>
+</section>
+{{end}}

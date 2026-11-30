@@ -1,0 +1,42 @@
+{{define "content"}}
+<section class="controls">
+  {{template "tabs" .Body.Metrics}}
+  {{template "tabs" .Body.Periods}}
+</section>
+<section class="panel">
+  <h1 class="sr-only">Leaderboard</h1>
+  <p class="headline"><span class="big">{{.Body.Group}}</span> {{.Body.Metric.Unit}} across the board in {{.Body.Period.Long}}</p>
+  <form action="/compare" method="get">
+  <input type="hidden" name="metric" value="{{.Body.Metric.Key}}">
+  <input type="hidden" name="period" value="{{if eq .Body.Period.Key "24h" "7d"}}30d{{else}}{{.Body.Period.Key}}{{end}}">
+  <table class="board">
+    <thead><tr>
+      <th scope="col" class="rank">#</th>
+      <th scope="col">Player</th>
+      <th scope="col" class="num">{{.Body.Metric.Label}}</th>
+      <th scope="col" class="bar-col"><span class="sr-only">Share of the leader</span></th>
+      <th scope="col" class="spark-col">Trend</th>
+      <th scope="col" class="model-col">Top model</th>
+      <th scope="col" class="seen-col">Reported</th>
+      <th scope="col" class="pick-col"><span class="sr-only">Compare</span></th>
+    </tr></thead>
+    <tbody>
+    {{range .Body.Rows}}
+    <tr class="{{if .You}}you{{end}}{{if le .Rank 3}}{{if .Rank}} podium p{{.Rank}}{{end}}{{end}}">
+      <td class="rank">{{if .Rank}}{{printf "%02d" .Rank}}{{else}}–{{end}}</td>
+      <td class="name"><a href="/members/{{.ID}}">{{.Name}}</a>{{if .You}} <span class="tag">you</span>{{end}}{{if .Owner}} <span class="tag">owner</span>{{end}}{{if .Left}} <span class="tag">left</span>{{end}}</td>
+      <td class="num score">{{.Value}}</td>
+      <td class="bar-col"><svg viewBox="0 0 100 8" preserveAspectRatio="none" aria-hidden="true"><rect class="fill" x="0" y="0" width="{{mul .Bar 100}}" height="8" rx="2"/></svg></td>
+      <td class="spark-col">{{template "spark" .Spark}}</td>
+      <td class="model-col">{{.TopModel}}</td>
+      <td class="seen-col">{{.LastReport}}</td>
+      <td class="pick-col"><input type="checkbox" name="m" value="{{.ID}}" aria-label="Compare {{.Name}}"></td>
+    </tr>
+    {{end}}
+    </tbody>
+  </table>
+  <p class="actions right"><button class="button small" type="submit">Compare selected</button></p>
+  </form>
+  {{template "unpriced" .Body.Unpriced}}
+</section>
+{{end}}

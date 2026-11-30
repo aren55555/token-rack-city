@@ -1,0 +1,18 @@
+{{define "content"}}
+<section class="panel narrow">
+  <h1>{{.Me.DisplayName}}</h1>
+  <p class="meta">Member ID <code>{{.Me.ID}}</code> · <a href="/members/{{.Me.ID}}">Your stats</a></p>
+  <h2>Passkeys</h2>
+  <table class="data">
+    <thead><tr><th scope="col">Passkey</th><th scope="col">Added</th><th scope="col">Last used</th><th scope="col"></th></tr></thead>
+    <tbody>
+    {{range .Body.Passkeys}}<tr><td>{{.Name}}</td><td>{{.Created}}</td><td>{{.LastUsed}}</td>
+      <td><form method="post" action="/account/passkeys/{{.ID}}/delete"><button class="link" type="submit">Remove</button></form></td></tr>
+    {{else}}<tr><td class="empty" colspan="4">No passkeys yet.</td></tr>{{end}}
+    </tbody>
+  </table>
+  {{if .Body.CanAdd}}<p><a href="/passkey?next=/account">Add a passkey</a></p>{{end}}
+  <p class="note">Removing a passkey here doesn't delete it from your device or password manager; it just stops working for this board.</p>
+  <form method="post" action="/signout"><button class="button small" type="submit">Sign out</button></form>
+</section>
+{{end}}

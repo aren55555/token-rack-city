@@ -43,6 +43,7 @@ Commands:
   daemon         Watch your tools' logs and push automatically (foreground)
   service        Install or remove the daemon as a login service
   status         Show collected usage and your leaderboards
+  open           Open a leaderboard in your browser, signed in
   members        List a leaderboard's members
   leave          Leave a leaderboard
   key            Show, rotate, export, import, send or receive your identity key
@@ -93,6 +94,8 @@ func run(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.
 		return cmdLeave(ctx, args[1:], stdout, stderr)
 	case "members":
 		return cmdMembers(ctx, args[1:], stdout, stderr)
+	case "open":
+		return cmdOpen(ctx, args[1:], stdout, stderr)
 	case "admin":
 		return cmdAdmin(ctx, args[1:], stdout, stderr)
 	case "status":

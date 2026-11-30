@@ -1,14 +1,18 @@
-{{template "head" .}}
-<h1>Join {{.Instance}}</h1>
-{{if .Valid}}
-<p>You've been invited to this token-rack-city leaderboard. Joining shares only
-token counts (tool, model, token type and hour) from your Claude Code and
-Codex usage. Never prompts, code or file names.</p>
-<p>With <code>trc</code> installed, run:</p>
-<pre>trc join {{.JoinURL}}</pre>
-<p>This invite expires {{.Expires.Format "Mon 2 Jan 2006 15:04 MST"}}.</p>
+{{define "content"}}
+<section class="panel narrow">
+{{if .Body.Valid}}
+  <h1>You're invited</h1>
+  <p>{{with .Body.Owner}}{{.}} invited you to {{else}}This invite makes you the owner of {{end}}<strong>{{$.Instance}}</strong>,
+  a token-rack-city leaderboard. Joining shares only token counts (tool,
+  model, token type and hour) from your Claude Code and Codex usage. Never
+  prompts, code or file names.</p>
+  <p>With <code>trc</code> installed, run:</p>
+  <pre class="command">trc join {{.Body.JoinURL}}</pre>
+  <p class="note">This invite expires {{.Body.Expires.Format "Mon 2 Jan 2006 15:04 MST"}}.</p>
 {{else}}
-<p>This invite is wrong, used up or expired. Ask the person who sent it for a
-new one.</p>
+  <h1>Invite not valid</h1>
+  <p>This invite is wrong, used up or expired. Ask the person who sent it for a
+  new one.</p>
 {{end}}
-{{template "foot" .}}
+</section>
+{{end}}

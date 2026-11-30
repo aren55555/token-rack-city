@@ -10,6 +10,8 @@ import (
 	"io"
 	"log/slog"
 	"net"
+	"net/http"
+	"net/http/cookiejar"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -71,6 +73,7 @@ func (m *machine) env() []string {
 		"HOME="+m.home, "USERPROFILE="+m.home, "XDG_CONFIG_HOME=", "AppData="+m.home,
 		"TRC_HOME="+filepath.Join(m.home, "trc"),
 		"TRC_NO_SERVICE=1", // never install a real service from a test
+		"TRC_NO_BROWSER=1", // or open a browser
 		"CLAUDE_CONFIG_DIR="+filepath.Join(m.home, "claude"),
 		"CODEX_HOME="+abs(filepath.Join(fixtures, "codex", "testdata")),
 	)
@@ -147,7 +150,7 @@ func TestEndToEnd(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	served := make(chan error, 1)
 	go func() {
-		served <- serve(ctx, st, slog.New(slog.NewTextHandler(io.Discard, nil)), webLis, grpcLis, nil,
+		served <- serve(ctx, st, nil, slog.New(slog.NewTextHandler(io.Discard, nil)), webLis, grpcLis, nil,
 			discovery.Document{GRPCTarget: grpcLis.Addr().String()})
 	}()
 	defer func() {
@@ -291,6 +294,41 @@ func TestEndToEnd(t *testing.T) {
 	waitFor("the daemon to push the new response", func() bool { return output(ownerID) == 1364 })
 	stopDaemon()
 	contains(t, laptop.must("status"), "Daemon: not running")
+
+	// "trc open" signs a browser in to the web UI.
+	jar, _ := cookiejar.New(nil)
+	browser := &http.Client{Jar: jar, Timeout: 10 * time.Second}
+	linkPattern := regexp.MustCompile(`http://\S+/signin/link\?\S+`)
+	webGet := func(u string) (int, string) {
+		t.Helper()
+		resp, err := browser.Get(u)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer resp.Body.Close()
+		b, _ := io.ReadAll(resp.Body)
+		return resp.StatusCode, string(b)
+	}
+	if status, _ := webGet(webURL + "/"); status != 200 {
+		t.Errorf("landing page: %d", status)
+	}
+	link := linkPattern.FindString(laptop.must("open", "--print"))
+	if link == "" {
+		t.Fatal("no sign-in link from trc open")
+	}
+	// Passkeys need a domain name, not 127.0.0.1, so the link goes
+	// straight to the board instead of offering to add one.
+	status, page := webGet(link)
+	if status != 200 {
+		t.Errorf("after the sign-in link: %d", status)
+	}
+	contains(t, page, "Olive", "Bea", "1,000")
+	if resp, err := (&http.Client{}).Get(link); err != nil || resp.StatusCode != http.StatusForbidden {
+		t.Error("a used sign-in link worked again")
+	}
+	link = linkPattern.FindString(laptop.must("open", "compare", "bea", "--print"))
+	_, page = webGet(link)
+	contains(t, page, "Olive", "Bea", "polyline", `value="`+beaID+`" checked`)
 
 	// Bea leaves; her usage goes with her.
 	if output(beaID) != 364 {
