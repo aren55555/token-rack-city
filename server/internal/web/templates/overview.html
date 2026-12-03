@@ -10,16 +10,16 @@
 {{template "unpriced" .Body.Unpriced}}
 <div class="grid2">
   <section class="panel">
-    <h2>{{.Body.Metric.Label}} by model</h2>
+    <h2>{{.Body.Metric.Heading}} by model</h2>
     {{template "shares" .Body.Models}}
   </section>
   <section class="panel">
-    <h2>{{.Body.Metric.Label}} by tool</h2>
+    <h2>{{.Body.Metric.Heading}} by tool</h2>
     {{template "shares" .Body.Tools}}
   </section>
 </div>
 <section class="panel">
-  <h2>{{.Body.Metric.Label}} by hour of day</h2>
+  <h2>{{.Body.Metric.Heading}} by hour of day</h2>
   {{if .Body.Hours.Empty}}<p class="empty">No hourly data in this period.</p>{{else}}{{template "columns" .Body.Hours}}{{end}}
   <p class="note">Hours in {{.Body.TZ}}.</p>
 </section>

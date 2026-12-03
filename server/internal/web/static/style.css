@@ -1,9 +1,11 @@
 /* SPDX-License-Identifier: AGPL-3.0-or-later
    Copyright (C) 2026 Aren Patel
 
-   Neon "Rack City" arcade. Dark is the arcade at night; light is the
-   daytime arcade, with deeper, saturated steps of the same hues so marks
-   keep their contrast. The eight series colors in each mode are validated
+   Greenback Night (docs/BRAND.md). Dark is the city at night, with
+   greenback green and gold leading; light is its day version, with deeper
+   steps of the same hues so marks keep their contrast. Brand colors are
+   for the chrome only, never for data. The eight series colors in each
+   mode are validated
    as a set (lightness band, chroma, colorblind and normal-vision
    separation of neighbors, 3:1 contrast on the panel surface); keep their
    order. Text never takes a series color. */
@@ -20,13 +22,13 @@
   --axis: #3d3762;
   --hairline: rgba(255, 255, 255, 0.10);
   --scanline: rgba(255, 255, 255, 0.018);
-  --neon: #ff4fd8;      /* chrome only: the marquee and focus glow */
-  --neon-2: #29e3ff;
-  --glow: 0 0 6px rgba(255, 79, 216, 0.7), 0 0 18px rgba(255, 79, 216, 0.35);
+  --accent: #2bd67b;    /* greenback: links, current tab, buttons, focus */
+  --accent-2: #f2c230;  /* gold */
+  --pink: #ff4fd8;
   --s0: #109bb5; --s1: #e0622a; --s2: #5a6cf0; --s3: #b88400;
   --s4: #df3f9e; --s5: #2fa64a; --s6: #a66cf0; --s7: #f04b62;
   --heat0: #221d40; --heat1: #0c4a5c; --heat2: #0a6f86; --heat3: #109bb5; --heat4: #5fdcf0;
-  --gold: #e8b100; --silver: #b8b4cc; --bronze: #c7773a;
+  --gold: #f2c230; --silver: #b8b4cc; --bronze: #c7773a;
   --error: #ff8a8a;
 }
 
@@ -43,9 +45,9 @@
     --axis: #c9c3dc;
     --hairline: rgba(18, 15, 36, 0.12);
     --scanline: rgba(18, 15, 36, 0.02);
-    --neon: #c4128f;
-    --neon-2: #0a87a0;
-    --glow: 0 0 1px rgba(196, 18, 143, 0.4);
+    --accent: #0d8a4a;
+    --accent-2: #a87800;
+    --pink: #c4128f;
     --s0: #0a87a0; --s1: #d4501a; --s2: #3f4fd8; --s3: #a87800;
     --s4: #c42a85; --s5: #1f8a3a; --s6: #7c4ad8; --s7: #d63250;
     --heat0: #ebe7f5; --heat1: #b5e3ec; --heat2: #6cc3d6; --heat3: #1d93ad; --heat4: #0a6a80;
@@ -66,10 +68,10 @@ body {
   font-variant-numeric: tabular-nums;
 }
 
-a { color: var(--ink); text-decoration-color: var(--neon); text-underline-offset: 3px; }
+a { color: var(--ink); text-decoration-color: var(--accent); text-underline-offset: 3px; }
 a:hover { text-decoration-thickness: 2px; }
-:focus-visible { outline: 2px solid var(--neon-2); outline-offset: 2px; }
-code, pre, .rank, .kicker, .marquee, .tag { font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace; }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+code, pre, .rank, .tag, .badge { font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace; }
 
 .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 
@@ -78,19 +80,18 @@ code, pre, .rank, .kicker, .marquee, .tag { font-family: ui-monospace, "SF Mono"
   display: flex; flex-wrap: wrap; align-items: end; justify-content: space-between; gap: 1rem;
   max-width: 72rem; margin: 0 auto; padding: 1.5rem 1rem 1rem;
 }
-.brand { display: flex; flex-direction: column; text-decoration: none; }
-.kicker { font-size: .75rem; letter-spacing: .3em; text-transform: uppercase; color: var(--neon-2); }
-.marquee {
-  font-size: clamp(1.4rem, 4vw, 2.1rem); font-weight: 700; letter-spacing: .06em; text-transform: uppercase;
-  color: var(--ink); text-shadow: var(--glow);
-}
+.brand { display: flex; align-items: center; gap: .8rem; text-decoration: none; }
+.brand .mark { width: 52px; height: 52px; flex: none; }
+.brand .names { display: flex; flex-direction: column; gap: .3rem; }
+.brand .wordmark { display: block; width: auto; height: 26px; max-width: 100%; }
+.marquee { font-size: clamp(1.3rem, 4vw, 1.9rem); font-weight: 700; line-height: 1.1; color: var(--ink); }
 nav { display: flex; flex-wrap: wrap; gap: .25rem; }
 nav a {
   padding: .35rem .7rem; border-radius: 6px; text-decoration: none; color: var(--ink-2);
   border: 1px solid transparent;
 }
 nav a:hover { color: var(--ink); border-color: var(--hairline); }
-nav a[aria-current] { color: var(--ink); border-color: var(--neon); box-shadow: inset 0 0 0 1px var(--neon); }
+nav a[aria-current] { color: var(--ink); border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
 
 main { max-width: 72rem; margin: 0 auto; padding: 0 1rem 2rem; }
 
@@ -109,7 +110,6 @@ footer p { margin: .2rem 0; }
 .panel > h1:first-child, .panel > h2:first-child { margin-top: 0; }
 h1 { font-size: 1.4rem; margin: .2rem 0 .6rem; }
 h2 { font-size: 1rem; margin: 1.2rem 0 .6rem; color: var(--ink-2); font-weight: 600; }
-.hero h1 { font-family: ui-monospace, Menlo, monospace; text-transform: uppercase; letter-spacing: .08em; text-shadow: var(--glow); }
 .meta, .note { color: var(--ink-muted); font-size: .85rem; }
 .note { margin: .5rem 0 0; }
 .error { color: var(--error); }
@@ -120,16 +120,16 @@ h2 { font-size: 1rem; margin: 1.2rem 0 .6rem; color: var(--ink-2); font-weight: 
 .scroll { overflow-x: auto; }
 
 pre.command {
-  background: var(--page); border: 1px solid var(--hairline); border-left: 3px solid var(--neon-2);
+  background: var(--page); border: 1px solid var(--hairline); border-left: 3px solid var(--accent);
   border-radius: 6px; padding: .8rem 1rem; overflow-x: auto; user-select: all;
 }
 
 .button {
   display: inline-block; font: inherit; font-weight: 600; cursor: pointer; text-decoration: none;
   color: var(--ink); background: var(--surface-2); padding: .55rem 1.1rem; border-radius: 8px;
-  border: 1px solid var(--neon); box-shadow: 0 0 10px -2px var(--neon);
+  border: 1px solid var(--accent); box-shadow: 0 0 10px -2px var(--accent);
 }
-.button:hover { box-shadow: 0 0 16px 0 var(--neon); }
+.button:hover { box-shadow: 0 0 16px 0 var(--accent); }
 .button.small { padding: .3rem .8rem; font-size: .9rem; box-shadow: none; }
 .button:disabled { opacity: .5; cursor: wait; }
 button.link { font: inherit; background: none; border: 0; padding: 0; color: var(--ink-2); text-decoration: underline; cursor: pointer; }
@@ -141,7 +141,7 @@ button.link { font: inherit; background: none; border: 0; padding: 0; color: var
 .tabs { display: flex; flex-wrap: wrap; gap: 2px; background: var(--surface); border: 1px solid var(--hairline); border-radius: 8px; padding: 2px; }
 .tabs a { padding: .25rem .65rem; border-radius: 6px; text-decoration: none; color: var(--ink-2); font-size: .9rem; }
 .tabs a:hover { color: var(--ink); background: var(--surface-2); }
-.tabs a[aria-current] { color: var(--ink); background: var(--surface-2); box-shadow: inset 0 -2px 0 var(--neon-2); }
+.tabs a[aria-current] { color: var(--ink); background: var(--surface-2); box-shadow: inset 0 -2px 0 var(--accent); }
 
 .headline { margin: 0 0 1rem; color: var(--ink-2); }
 .headline .big { font-size: 1.6rem; font-weight: 700; color: var(--ink); }
@@ -169,6 +169,20 @@ th { text-align: left; font-weight: 600; }
   font-size: .7rem; text-transform: uppercase; letter-spacing: .08em; color: var(--ink-2);
   border: 1px solid var(--hairline); border-radius: 4px; padding: 0 .3rem; vertical-align: middle;
 }
+/* Badges: brand colors, as chrome. The day steps keep 4.5:1 on the panel. */
+.badge {
+  font-size: .7rem; font-weight: 600; white-space: nowrap; border: 1px solid; border-radius: 4px;
+  padding: 0 .35rem; vertical-align: middle; cursor: help;
+}
+.badge.gold { color: var(--gold); }
+.badge.green { color: var(--accent); }
+.badge.pink { color: var(--pink); }
+.badge.muted { color: var(--ink-2); }
+@media (prefers-color-scheme: light) {
+  .badge.gold { color: #7f5c00; }
+  .badge.green { color: #0a6b39; }
+  .badge.pink { color: #a3107a; }
+}
 @media (max-width: 720px) {
   .board .model-col, .board .seen-col, .board .spark-col { display: none; }
 }
@@ -190,7 +204,7 @@ th { text-align: left; font-weight: 600; }
 .card .label { font-size: .75rem; text-transform: uppercase; letter-spacing: .08em; color: var(--ink-muted); }
 .card .value { font-size: 1.35rem; font-weight: 700; }
 .card:hover { border-color: var(--ink-muted); }
-.card.active { border-color: var(--neon-2); box-shadow: inset 0 -3px 0 var(--neon-2); }
+.card.active { border-color: var(--accent); box-shadow: inset 0 -3px 0 var(--accent); }
 
 /* Charts */
 .chart { display: block; max-width: 100%; height: auto; overflow: visible; }
@@ -238,7 +252,7 @@ th { text-align: left; font-weight: 600; }
 .picks .actions { width: 100%; margin: .5rem 0 0; }
 .inline-form { display: flex; flex-wrap: wrap; gap: .8rem; align-items: end; margin: 0 0 1rem; }
 .inline-form input { width: 5rem; font: inherit; color: var(--ink); background: var(--page); border: 1px solid var(--hairline); border-radius: 6px; padding: .25rem .4rem; }
-.new-invite { border: 1px solid var(--neon-2); border-radius: 8px; padding: .2rem 1rem; margin: 0 0 1rem; }
+.new-invite { border: 1px solid var(--accent); border-radius: 8px; padding: .2rem 1rem; margin: 0 0 1rem; }
 
 @media (forced-colors: active) {
   .chart .col, .shares .fill, .board .bar-col .fill { fill: CanvasText; }

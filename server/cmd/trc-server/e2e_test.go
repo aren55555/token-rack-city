@@ -322,7 +322,7 @@ func TestEndToEnd(t *testing.T) {
 	if status != 200 {
 		t.Errorf("after the sign-in link: %d", status)
 	}
-	contains(t, page, "Olive", "Bea", "1,000")
+	contains(t, page, "Olive", "Bea", ">0.001<") // 1,000 output tokens, in racks
 	if resp, err := (&http.Client{}).Get(link); err != nil || resp.StatusCode != http.StatusForbidden {
 		t.Error("a used sign-in link worked again")
 	}

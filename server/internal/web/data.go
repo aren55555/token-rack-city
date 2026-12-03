@@ -41,15 +41,38 @@ func metricByKey(k string) metric {
 	return metrics[0]
 }
 
-// Unit describes the metric's values in a sentence, e.g. "output tokens".
+// Token counts are shown in racks: 1 rack is a million tokens.
+const rack = 1e6
+
+// Unit describes the metric's values in a sentence, e.g. "racks of output
+// tokens".
 func (m metric) Unit() string {
 	switch m.Key {
 	case "cost":
 		return "estimated API cost"
 	case "tokens":
-		return "tokens"
+		return "racks of tokens"
 	}
-	return lower(m.Label) + " tokens"
+	return "racks of " + lower(m.Label) + " tokens"
+}
+
+// Heading labels a column or chart of the metric, with its unit.
+func (m metric) Heading() string {
+	if m.cost {
+		return m.Label
+	}
+	return m.Label + " (racks)"
+}
+
+// Amount formats a value with its unit, e.g. "48.2 racks" or "$611".
+func (m metric) Amount(v float64) string {
+	if m.cost {
+		return fmtCost(v)
+	}
+	if s := fmtRacks(v); s != "1" {
+		return s + " racks"
+	}
+	return "1 rack"
 }
 
 func lower(s string) string {

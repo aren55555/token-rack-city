@@ -25,6 +25,8 @@
     <MajorUpgrade DowngradeErrorMessage="A newer version of trc is already installed." />
     <MediaTemplate EmbedCab="yes" />
 
+    <Icon Id="trc.ico" SourceFile="$(sys.SOURCEFILEDIR)trc.ico" />
+    <Property Id="ARPPRODUCTICON" Value="trc.ico" />
     <Property Id="ARPURLINFOABOUT" Value="https://github.com/aren55555/token-rack-city" />
     <Property Id="ARPNOMODIFY" Value="1" />
 

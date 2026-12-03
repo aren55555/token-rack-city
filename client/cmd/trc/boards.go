@@ -138,6 +138,8 @@ func cmdJoin(ctx context.Context, args []string, stdin io.Reader, stdout, stderr
 	if err != nil {
 		return err
 	}
+	printBanner(stdout)
+	fmt.Fprintln(stdout)
 	id, err := keystore.Load(idPath)
 	if errors.Is(err, keystore.ErrNoIdentity) {
 		if id, err = keystore.Generate(now()); err != nil {

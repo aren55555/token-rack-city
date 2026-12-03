@@ -149,6 +149,11 @@ func (h *Handler) static() http.Handler {
 		if r.URL.Query().Get("v") == staticVersion {
 			w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
 		}
+		if strings.HasSuffix(r.URL.Path, ".svg") {
+			// The logo's colors follow light and dark mode with a style
+			// sheet inside the file.
+			w.Header().Set("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'")
+		}
 		files.ServeHTTP(w, r)
 	}))
 }

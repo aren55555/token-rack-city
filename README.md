@@ -1,4 +1,9 @@
-# token-rack-city
+<h1 align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/brand/logo-night.svg">
+    <img src="docs/brand/logo-day.svg" alt="token-rack-city" width="560">
+  </picture>
+</h1>
 
 **Self-hosted token-usage leaderboards for AI coding tools.**
 

@@ -12,9 +12,9 @@ run = "for m in client protocol server; do (cd $m && go test -race ./...) || exi
 [tasks.lint]
 description = "Check formatting and run go vet"
 run = """
-unformatted=$(gofmt -l client protocol server)
+unformatted=$(gofmt -l client protocol server tools)
 if [ -n "$unformatted" ]; then echo "gofmt needed:"; echo "$unformatted"; exit 1; fi
-for m in client protocol server; do (cd $m && go vet ./...) || exit 1; done
+for m in client protocol server tools; do (cd $m && go vet ./...) || exit 1; done
 """
 
 [tasks.proto]
@@ -36,3 +36,7 @@ go test ./internal/source/codex/ -run '^$' -fuzz=FuzzLine -fuzztime=30s
 go test ./internal/config/ -run '^$' -fuzz=FuzzParse -fuzztime=30s
 cd ../protocol && go test ./signin/ -run '^$' -fuzz=FuzzParse -fuzztime=30s
 """
+
+[tasks.brand]
+description = "Redraw the logo files and icons from tools/brand (docs/BRAND.md)"
+run = "go run ./tools/brand"

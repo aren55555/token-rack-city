@@ -141,7 +141,7 @@ func cmdStatus(ctx context.Context, args []string, stdout, stderr io.Writer) err
 	if *asJSON {
 		return printJSON(stdout, st.Totals())
 	}
-	fmt.Fprintln(stdout, buildinfo.String("trc"))
+	printBanner(stdout)
 	if err := printIdentityLine(stdout); err != nil {
 		return err
 	}

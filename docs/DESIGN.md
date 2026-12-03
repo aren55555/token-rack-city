@@ -517,11 +517,21 @@ model catalog.
   (`server/internal/web`). Every page works without JavaScript; the one
   script adds passkeys, which need it, and tells the server the viewer's
   time zone. Hovering a chart mark shows its value (SVG `<title>`).
-- **Style:** neon "Rack City" arcade. Dark and light modes (light is a
-  "daytime arcade" with darker, saturated accents so contrast holds). Works
-  on mobile. Instances can't customize branding. Each mode's eight series
-  colors are validated as a set: lightness band, chroma, colorblind and
-  normal-vision separation of neighbors, and 3:1 contrast on the panel.
+- **Style:** Greenback Night, with the Brick and the Tube wordmark
+  ([BRAND.md](BRAND.md)). Dark and light modes (light is the day version,
+  with deeper steps of the same hues so contrast holds). Works on mobile.
+  Instances can't customize branding. Each mode's eight series colors are
+  validated as a set: lightness band, chroma, colorblind and normal-vision
+  separation of neighbors, and 3:1 contrast on the panel. Brand colors stay
+  in the chrome, never in the data.
+- **Units:** token counts are shown in racks: 1 rack is a million tokens
+  (0.0021, 0.42, 48.2, 1,284, 12.9K). Hovering a mark shows the same.
+- **Badges** on the leaderboard, each for the one member who leads at it
+  over the period shown: Mayor (most tokens), Big Spender (highest
+  estimated cost), Cache Money (biggest share of input read from the cache,
+  with at least a rack of input), Night Shift (most tokens between midnight
+  and 5 am in the viewer's time zone, from hourly detail) and New in Town
+  (joined in the last week).
 - **Freshness:** pages render fresh data when loaded. There are no live
   updates.
 - **Time windows are rolling:** 24h, 7d, 30d, 90d and 1y, e.g. 7d is the

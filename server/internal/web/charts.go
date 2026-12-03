@@ -69,11 +69,31 @@ func fmtCost(v float64) string {
 	return "$" + fmtCompact(v)
 }
 
+// fmtValue formats a value without its unit: token counts in racks.
 func fmtValue(m metric, v float64) string {
 	if m.cost {
 		return fmtCost(v)
 	}
-	return fmtCompact(v)
+	return fmtRacks(v)
+}
+
+// fmtRacks formats a token count in racks (millions): 0.0021, 0.42, 48.2,
+// 1,284 or 12.9K.
+func fmtRacks(tokens float64) string {
+	r := tokens / rack
+	a := math.Abs(r)
+	switch {
+	case a == 0:
+		return "0"
+	case a < 1:
+		// Two significant digits.
+		s := strconv.FormatFloat(r, 'f', int(math.Ceil(-math.Log10(a)))+1, 64)
+		s = strings.TrimRight(s, "0")
+		return strings.TrimSuffix(s, ".")
+	case a < 100:
+		return trim(r)
+	}
+	return fmtCompact(r)
 }
 
 // niceTicks returns about n round tick values from 0 to at least max.
@@ -234,7 +254,7 @@ func newLineChart(m metric, names []string, values [][]float64, titles []string,
 		if n > 0 {
 			s.EndX, s.EndY = x(n-1), y(vs[n-1])
 		}
-		s.Total = fmtValue(m, total)
+		s.Total = m.Amount(total)
 		c.Series = append(c.Series, s)
 	}
 	for i, l := range labels {

@@ -6,14 +6,18 @@
 <meta name="robots" content="noindex">
 <meta name="color-scheme" content="dark light">
 <title>{{with .Body.Title}}{{.}} · {{end}}{{.Instance}}</title>
+<link rel="icon" href="{{static "favicon.svg"}}" type="image/svg+xml">
 <link rel="stylesheet" href="{{static "style.css"}}">
 <script src="{{static "app.js"}}" defer></script>
 </head>
 <body{{with .Body.TZ}} data-tz="{{.}}"{{end}}>
 <header class="top">
   <a class="brand" href="/">
-    <span class="kicker">token&middot;rack&middot;city</span>
-    <span class="marquee">{{.Instance}}</span>
+    <img class="mark" src="{{static "mark.svg"}}" width="52" height="52" alt="">
+    <span class="names">
+      <img class="wordmark" src="{{static "wordmark.svg"}}" width="225" height="26" alt="token-rack-city">
+      <span class="marquee">{{.Instance}}</span>
+    </span>
   </a>
   {{if .Me}}
   <nav aria-label="Views">
@@ -30,6 +34,7 @@
 </main>
 <footer>
   <p>Members share token counts only: tool, model, token type and hour. Never prompts, code or file names.</p>
+  <p>A rack is a million tokens.</p>
   <p>{{.Attribution}}</p>
   <p>{{.Version}}</p>
 </footer>

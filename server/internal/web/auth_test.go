@@ -180,13 +180,14 @@ func TestPages(t *testing.T) {
 		path string
 		want []string
 	}{
-		{"/", []string{"1.5M", "Bob &lt;script&gt;", "Claude Opus 4.7", "GPT-5.1 Codex", ">01<", ">02<", "1.5M</span> output tokens across the board in the last 7 days"}},
-		{"/?metric=tokens&period=24h", []string{"1.6M", "All tokens"}},
+		{"/", []string{">1.5<", "Bob &lt;script&gt;", "Claude Opus 4.7", "GPT-5.1 Codex", ">01<", ">02<", "1.5</span> racks of output tokens across the board in the last 7 days", "Output (racks)",
+			"favicon.svg", `alt="token-rack-city"`, ">Mayor<", ">New in Town<", "A rack is a million tokens."}},
+		{"/?metric=tokens&period=24h", []string{">1.6<", "All tokens"}},
 		{"/?metric=cost", []string{"Cost leaves out models without a known price", "$0.00"}},
-		{"/?period=1y", []string{"9,000"}},
+		{"/?period=1y", []string{">0.009<"}},
 		{"/overview", []string{"2 of 2 members active", "Claude Opus 4.7", "claude-code", "by hour of day"}},
 		{"/members/" + bob.ID, []string{"Bob &lt;script&gt;", "GPT-5.1 Codex", "the last 52 weeks", "Compare with you"}},
-		{"/members/" + bob.ID + "?period=1y&metric=input", []string{"900"}},
+		{"/members/" + bob.ID + "?period=1y&metric=input", []string{"0.0009 racks"}},
 		{"/compare?m=" + ada.ID + "&m=" + bob.ID, []string{"Ada", "Bob &lt;script&gt;", `class="s1"`, "polyline"}},
 		{"/account", []string{"No passkeys yet", "Sign out"}},
 		{"/invites", []string{"Create invite", "Outstanding"}},

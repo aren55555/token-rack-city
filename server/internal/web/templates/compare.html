@@ -4,7 +4,7 @@
   {{template "tabs" .Body.Periods}}
 </section>
 <section class="panel">
-  <h1>{{.Body.Metric.Label}} over {{.Body.Period.Long}}</h1>
+  <h1>{{.Body.Metric.Heading}} over {{.Body.Period.Long}}</h1>
   <ul class="legend-list">
     {{range .Body.Chart.Series}}<li><svg viewBox="0 0 16 4" aria-hidden="true" class="{{.Class}}"><line class="key" x1="0" x2="16" y1="2" y2="2"/></svg> {{.Name}} <span class="num">{{.Total}}</span></li>{{end}}
   </ul>
@@ -16,7 +16,7 @@
   <div class="scroll">
   <table class="data">
     <thead><tr><th scope="col"></th>{{range .Body.Names}}<th scope="col" class="num">{{.}}</th>{{end}}</tr></thead>
-    <tbody>{{range .Body.Table}}{{$best := .Best}}<tr><th scope="row">{{.Metric.Label}}</th>{{range $i, $v := .Values}}<td class="num{{if eq $i $best}} best{{end}}">{{$v}}</td>{{end}}</tr>{{end}}</tbody>
+    <tbody>{{range .Body.Table}}{{$best := .Best}}<tr><th scope="row">{{.Metric.Heading}}</th>{{range $i, $v := .Values}}<td class="num{{if eq $i $best}} best{{end}}">{{$v}}</td>{{end}}</tr>{{end}}</tbody>
   </table>
   </div>
   {{template "unpriced" .Body.Unpriced}}

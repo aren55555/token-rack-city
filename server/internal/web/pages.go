@@ -99,6 +99,7 @@ type boardRow struct {
 	Spark                sparkline
 	TopModel, LastReport string
 	You, Owner, Left     bool
+	Badges               []badge
 }
 
 func (h *Handler) leaderboard(w http.ResponseWriter, r *http.Request, me *store.Member) {
@@ -107,6 +108,7 @@ func (h *Handler) leaderboard(w http.ResponseWriter, r *http.Request, me *store.
 	now := h.Now()
 	win := newWindow(p, now)
 	v := newValuer(m, h.Prices)
+	stand := newStandings(h, h.loc(r))
 	type acc struct {
 		total   float64
 		buckets []float64
@@ -115,6 +117,7 @@ func (h *Handler) leaderboard(w http.ResponseWriter, r *http.Request, me *store.
 	accs := map[string]*acc{}
 	var group float64
 	err := h.Store.Scan(win.from, win.to, func(pt store.Point) {
+		stand.add(pt)
 		val := v.value(pt)
 		if val == 0 {
 			return
@@ -140,6 +143,13 @@ func (h *Handler) leaderboard(w http.ResponseWriter, r *http.Request, me *store.
 		h.serverError(w, err)
 		return
 	}
+	joined := map[string]time.Time{}
+	for _, mem := range members {
+		if !mem.Inactive {
+			joined[mem.ID] = mem.CreateTime
+		}
+	}
+	badges := stand.badges(joined, now)
 	var rows []boardRow
 	var top float64
 	totals := map[string]float64{}
@@ -148,7 +158,7 @@ func (h *Handler) leaderboard(w http.ResponseWriter, r *http.Request, me *store.
 		if mem.Inactive && a == nil {
 			continue
 		}
-		row := boardRow{ID: mem.ID, Name: mem.DisplayName, You: mem.ID == me.ID, Owner: mem.Owner, Left: mem.Inactive, LastReport: "never"}
+		row := boardRow{ID: mem.ID, Name: mem.DisplayName, You: mem.ID == me.ID, Owner: mem.Owner, Left: mem.Inactive, LastReport: "never", Badges: badges[mem.ID]}
 		if !mem.LastReportTime.IsZero() {
 			row.LastReport = age(now.Sub(mem.LastReportTime))
 		}
@@ -225,7 +235,7 @@ func (t typeCounts) value(m metric) float64 {
 func (t typeCounts) cards(path string, cur metric, keep ...string) []card {
 	var out []card
 	for _, m := range metrics {
-		out = append(out, card{Label: m.Label, Value: fmtValue(m, t.value(m)), URL: query(path, append(slices.Clone(keep), "metric", m.Key)...), Active: m.Key == cur.Key})
+		out = append(out, card{Label: m.Label, Value: m.Amount(t.value(m)), URL: query(path, append(slices.Clone(keep), "metric", m.Key)...), Active: m.Key == cur.Key})
 	}
 	return out
 }
