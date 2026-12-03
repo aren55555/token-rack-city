@@ -33,7 +33,10 @@ jobs:
           unformatted=$(gofmt -l client protocol server tools)
           if [ -n "$unformatted" ]; then echo "gofmt needed:"; echo "$unformatted"; exit 1; fi
       - name: logo files match tools/brand
-        if: matrix.os == 'ubuntu-latest' && matrix.go == '1.27.x'
+        # The PNG and ICO bytes depend on the CPU's float rounding (fused
+        # multiply-add on arm64, SIMD on amd64), so check on arm64, where
+        # they're made (docs/BRAND.md).
+        if: matrix.os == 'macos-latest' && matrix.go == '1.27.x'
         run: |
           (cd tools && go vet ./...)
           go run ./tools/brand

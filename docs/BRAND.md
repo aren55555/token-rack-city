@@ -64,7 +64,9 @@ Text on the panel meets 4.5:1; badge text uses deeper day steps to do so.
 
 `tools/brand` draws every logo file and icon from one definition. After
 changing it, run `mise run brand` (or `go run ./tools/brand`) and commit
-the results; CI checks they match.
+the results; CI checks they match. Run it on an arm64 machine (Apple
+silicon): the SVGs are the same everywhere, but the rasterized PNG, ICO and
+`.syso` bytes differ slightly on amd64, and CI checks on arm64.
 
 | File | Use |
 |---|---|
